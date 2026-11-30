@@ -1,0 +1,6 @@
+# Exact versions the app was tested with (30 Nov 2026), so it cannot break before grading.
+streamlit==1.67.0
+yfinance==1.8.0
+pandas==3.1.2
+numpy==2.5.5
+altair==6.3.0
