@@ -54,10 +54,22 @@ st.markdown("""
 .block-container {padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1400px;}
 [class*="st-key-card"] {background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px;
     padding: 1.1rem 1.25rem 1.2rem 1.25rem; box-shadow: 0 1px 2px rgba(16,24,40,.05);}
-.card-title {font-size: 1.05rem; font-weight: 700; color: #0F172A; margin: 0 0 .1rem 0;}
-.card-sub {font-size: .85rem; color: #64748B; margin: 0 0 .6rem 0; line-height: 1.35;}
-.page-title {font-size: 1.75rem; font-weight: 800; color: #0F172A; margin: 0;}
-.page-sub {font-size: .9rem; color: #64748B; margin: .15rem 0 0 0;}
+.card-title {font-size: 1.05rem; font-weight: 700; color: #0F172A; margin: 0 0 .15rem 0;}
+.card-sub {font-size: .85rem; color: #64748B; margin: 0 0 .7rem 0; line-height: 1.4;}
+.page-title {font-size: 1.85rem; font-weight: 800; color: #0F172A; margin: 0; line-height: 1.2;}
+.page-sub {font-size: .92rem; color: #64748B; margin: .3rem 0 0 0;}
+.ptable {width: 100%; border-collapse: collapse; font-size: .86rem;}
+.ptable th {text-align: left; color: #64748B; font-weight: 600; font-size: .78rem; padding: .55rem .6rem;
+    border-bottom: 1px solid #E3E8EF; background: #F8FAFC;}
+.ptable td {padding: .5rem .6rem; border-bottom: 1px solid #F1F5F9; color: #0F172A; vertical-align: top;}
+.ptable td.num {text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;}
+.ptable th.num {text-align: right;}
+.ptable td.strat {font-weight: 700; background: #EFF6FF;}
+.ptable td.mean {color: #64748B; font-size: .8rem; min-width: 260px;}
+.ptable tr.grp td {background: #FFFFFF; color: #2563EB; font-weight: 800; font-size: .72rem;
+    letter-spacing: .06em; padding-top: .9rem; border-bottom: 1px solid #E3E8EF;}
+.effect {display: flex; justify-content: space-between; align-items: center; margin: .45rem 0;
+    font-size: .9rem; color: #334155;}
 .badge {display: inline-block; padding: .25rem .7rem; border-radius: 999px; font-size: .78rem;
     font-weight: 700; letter-spacing: .02em;}
 .badge-green {background: #DCFCE7; color: #166534;}
@@ -121,7 +133,7 @@ def card(key):
 
 
 def card_head(title, sub=""):
-    st.markdown(f'<p class="card-title">{title}</p>' + (f'<p class="card-sub">{sub}</p>' if sub else ""),
+    st.markdown(f'<div class="card-title">{title}</div>' + (f'<div class="card-sub">{sub}</div>' if sub else ""),
                 unsafe_allow_html=True)
 
 
@@ -226,10 +238,15 @@ def page_header(title, subtitle):
     badge = ('<span class="badge badge-green">PROSPECTUS BASE CASE</span>' if is_default
              else '<span class="badge badge-amber">CUSTOM SCENARIO – differs from prospectus</span>')
     left, right = st.columns([3, 1.3], vertical_alignment="center")
-    left.markdown(f'<p class="page-title">{title}</p><p class="page-sub">{subtitle}</p>',
+    left.markdown(f'<div class="page-title">{title}</div><div class="page-sub">{subtitle}</div>',
                   unsafe_allow_html=True)
     right.markdown(f'<div style="text-align:right">{badge}</div>', unsafe_allow_html=True)
     st.write("")
+
+
+def white(chart):
+    """Charts sit inside white cards: give them a white background and no outer frame."""
+    return chart.configure(background="#FFFFFF").configure_view(strokeWidth=0)
 
 
 def portfolio_line_chart(df, cols, log=False, fmt=".2f", height=340, y_title="Value of $1"):
@@ -240,7 +257,8 @@ def portfolio_line_chart(df, cols, log=False, fmt=".2f", height=340, y_title="Va
     return alt.Chart(data).mark_line(strokeWidth=1.8).encode(
         x=alt.X("Date:T", title=None),
         y=alt.Y("v:Q", title=y_title, scale=scale, axis=alt.Axis(format=fmt)),
-        color=alt.Color("Portfolio:N", scale=PORT_SCALE, legend=alt.Legend(orient="top", title=None)),
+        color=alt.Color("Portfolio:N", scale=PORT_SCALE,
+                        legend=alt.Legend(orient="top", title=None, values=list(cols))),
         strokeDash=dash,
         tooltip=[alt.Tooltip("Date:T", format="%d %b %Y"), "Portfolio:N",
                  alt.Tooltip("v:Q", title=y_title, format=fmt)],
@@ -275,16 +293,29 @@ def page_overview():
     st.write("")
 
     left, right = st.columns([2.15, 1], gap="medium")
-    with left, card("growth"):
+    with left:
+        overview_left()
+    with right:
+        overview_right()
+
+
+def overview_left():
+    with card("growth"):
         card_head("Growth of $1",
                   f"What $1 invested on {R['start']:%-d %b %Y} would be worth over time, after costs. "
                   "Log scale: equal percentage moves look equally large.")
-        st.altair_chart(portfolio_line_chart(R["growth"], [P_STRAT, P_BENCH, P_SPY], log=True),
+        st.altair_chart(white(portfolio_line_chart(R["growth"], [P_STRAT, P_BENCH, P_SPY], log=True)),
                         width="stretch")
         g = R["growth"].iloc[-1]
         st.caption(f"Final value of $1: **Strategy {g[P_STRAT]:.2f}** · 70/30 {g[P_BENCH]:.2f} · "
                    f"100% SPY {g[P_SPY]:.2f}")
-    with right, card("alloc"):
+    st.write("")
+    with card("takeaways"):
+        overview_takeaways()
+
+
+def overview_right():
+    with card("alloc"):
         regime = R["regimes"].loc[last, "regime"] if use_signal else "base"
         weights = DEFENSIVE_W if regime == "defensive" else BASE_W
         badge = "badge-amber" if regime == "defensive" else "badge-blue"
@@ -293,9 +324,9 @@ def page_overview():
         st.markdown(f'<span class="badge {badge}">{regime.upper()} REGIME</span>', unsafe_allow_html=True)
         if use_signal:
             r = R["regimes"].loc[last]
-            st.markdown(f'<p class="card-sub" style="margin-top:.5rem">Valuation ({r["quarter_used"]}) '
+            st.markdown(f'<div class="card-sub" style="margin-top:.6rem">Valuation ({r["quarter_used"]}) '
                         f'was <b>{r["ratio"]:.2f}</b> vs a threshold of <b>{r["threshold"]:.2f}</b> '
-                        f'→ US equities looked {"expensive" if regime == "defensive" else "not expensive"}.</p>',
+                        f'→ US equities looked {"expensive" if regime == "defensive" else "not expensive"}.</div>',
                         unsafe_allow_html=True)
         rows = ""
         for t, w in weights.items():
@@ -304,44 +335,48 @@ def page_overview():
                      f'<div class="alloc-desc">{ETF_INFO[t][1]}</div><div class="alloc-bar">'
                      f'<div class="alloc-fill" style="width:{w * 250:.0f}%;background:{color}"></div></div></div>')
         st.markdown(rows, unsafe_allow_html=True)
-
     st.write("")
-    left, right = st.columns([2.15, 1], gap="medium")
-    with left, card("takeaways"):
-        card_head("Key takeaways", "What the backtest says, in plain words.")
-        a = T.loc["Alpha vs 70/30 (annualised)", P_STRAT]
-        t = T.loc["  t-stat of alpha vs 70/30", P_STRAT]
-        lines = [
-            f"<b>Growth:</b> $1 grew to <b>${T.loc['Final value of 1', P_STRAT]:.2f}</b> "
-            f"({T.loc['Compound annual growth rate', P_STRAT]:.1%} a year), compared with "
-            f"${T.loc['Final value of 1', P_BENCH]:.2f} for a simple 70/30 portfolio and "
-            f"${T.loc['Final value of 1', P_SPY]:.2f} for 100% US stocks.",
-            f"<b>Risk:</b> the worst fall was {T.loc['Maximum drawdown', P_STRAT]:.0%}, against "
-            f"{T.loc['Maximum drawdown', P_BENCH]:.0%} for 70/30 and {T.loc['Maximum drawdown', P_SPY]:.0%} "
-            f"for US stocks. Risk-adjusted (Sharpe) it scores {T.loc['Sharpe ratio', P_STRAT]:.2f} vs "
-            f"{T.loc['Sharpe ratio', P_BENCH]:.2f}.",
-            f"<b>Skill or luck?</b> Alpha versus 70/30 is {a:+.2%} a year with a t-statistic of {t:.2f}: "
-            + ("strong enough to be distinguishable from luck." if abs(t) >= 2 else
-               "too small to be distinguished from luck over this period. The fair claim is a "
-               "similar risk-adjusted return with a smoother ride, not outperformance."),
-        ]
-        if use_signal:
-            n_def = (R["regimes"]["regime"] == "defensive").sum()
-            d_ret = T.loc["Annualised average return", P_STRAT] - T.loc["Annualised average return", P_OFF]
-            d_vol = T.loc["Annualised volatility", P_STRAT] - T.loc["Annualised volatility", P_OFF]
-            lines.append(f"<b>The valuation switch</b> was defensive in {n_def} of {len(R['regimes'])} "
-                         f"years. Compared with always holding the base weights it changed return by "
-                         f"{pp(d_ret)} and volatility by {pp(d_vol)} a year.")
-        st.markdown("".join(f'<p class="takeaway">• {x}</p>' for x in lines), unsafe_allow_html=True)
-    with right, card("howto"):
-        card_head("How to use this dashboard")
-        steps = ["Change an assumption in the left panel: costs, the signal, or the period.",
-                 "Every page updates instantly. The badge at the top shows whether you are "
-                 "looking at the prospectus base case.",
-                 "Use the pages on the left to dig into performance, risk, the valuation "
-                 "signal and the holdings."]
-        st.markdown("".join(f'<div class="step"><div class="step-num">{i}</div><div>{x}</div></div>'
-                            for i, x in enumerate(steps, 1)), unsafe_allow_html=True)
+    with card("howto"):
+        overview_howto()
+
+
+def overview_takeaways():
+    card_head("Key takeaways", "What the backtest says, in plain words.")
+    a = T.loc["Alpha vs 70/30 (annualised)", P_STRAT]
+    t = T.loc["  t-stat of alpha vs 70/30", P_STRAT]
+    lines = [
+        f"<b>Growth:</b> $1 grew to <b>${T.loc['Final value of 1', P_STRAT]:.2f}</b> "
+        f"({T.loc['Compound annual growth rate', P_STRAT]:.1%} a year), compared with "
+        f"${T.loc['Final value of 1', P_BENCH]:.2f} for a simple 70/30 portfolio and "
+        f"${T.loc['Final value of 1', P_SPY]:.2f} for 100% US stocks.",
+        f"<b>Risk:</b> the worst fall was {T.loc['Maximum drawdown', P_STRAT]:.0%}, against "
+        f"{T.loc['Maximum drawdown', P_BENCH]:.0%} for 70/30 and {T.loc['Maximum drawdown', P_SPY]:.0%} "
+        f"for US stocks. Risk-adjusted (Sharpe) it scores {T.loc['Sharpe ratio', P_STRAT]:.2f} vs "
+        f"{T.loc['Sharpe ratio', P_BENCH]:.2f}.",
+        f"<b>Skill or luck?</b> Alpha versus 70/30 is {a:+.2%} a year with a t-statistic of {t:.2f}: "
+        + ("strong enough to be distinguishable from luck." if abs(t) >= 2 else
+           "too small to be distinguished from luck over this period. The fair claim is a "
+           "similar risk-adjusted return with a smoother ride, not outperformance."),
+    ]
+    if use_signal:
+        n_def = (R["regimes"]["regime"] == "defensive").sum()
+        d_ret = T.loc["Annualised average return", P_STRAT] - T.loc["Annualised average return", P_OFF]
+        d_vol = T.loc["Annualised volatility", P_STRAT] - T.loc["Annualised volatility", P_OFF]
+        lines.append(f"<b>The valuation switch</b> was defensive in {n_def} of {len(R['regimes'])} "
+                     f"years. Compared with always holding the base weights it changed return by "
+                     f"{pp(d_ret)} and volatility by {pp(d_vol)} a year.")
+    st.markdown("".join(f'<p class="takeaway">• {x}</p>' for x in lines), unsafe_allow_html=True)
+
+
+def overview_howto():
+    card_head("How to use this dashboard")
+    steps = ["Change an assumption in the left panel: costs, the signal, or the period.",
+             "Every page updates instantly. The badge at the top shows whether you are "
+             "looking at the prospectus base case.",
+             "Use the pages on the left to dig into performance, risk, the valuation "
+             "signal and the holdings."]
+    st.markdown("".join(f'<div class="step"><div class="step-num">{i}</div><div>{x}</div></div>'
+                        for i, x in enumerate(steps, 1)), unsafe_allow_html=True)
 
 
 # =============================================================================
@@ -367,6 +402,19 @@ MEANING = {
 }
 
 
+GROUPS = {
+    "Return": ["Annualised average return", "Compound annual growth rate", "Final value of 1"],
+    "Risk": ["Annualised volatility", "Maximum drawdown"],
+    "Risk-adjusted return": ["Sharpe ratio"],
+    "Versus the US stock market (SPY)": ["Beta vs SPY (market)", "Alpha vs SPY (annualised)",
+                                         "t-stat of alpha vs SPY"],
+    "Versus the 70/30 benchmark": ["Beta vs 70/30 benchmark", "Alpha vs 70/30 (annualised)",
+                                   "t-stat of alpha vs 70/30", "Tracking error vs 70/30",
+                                   "Information ratio vs 70/30"],
+    "Implementation": ["Average annual turnover", "Cost drag per year"],
+}
+
+
 def page_performance():
     page_header("Performance", f"All measures the prospectus reports · {SAMPLE} · net of costs")
     with card("perf_table"):
@@ -375,11 +423,16 @@ def page_performance():
                   "and 100% US stocks. The last column explains each measure.")
         shown = s.format_table(T)
         shown.index = shown.index.str.strip()
-        shown["What it means"] = [MEANING.get(i, "") for i in shown.index]
-        st.dataframe(shown.rename_axis("Measure").reset_index(), hide_index=True, width="stretch",
-                     height=35 * len(shown) + 38,
-                     column_config={"Measure": st.column_config.TextColumn(width="medium"),
-                                    "What it means": st.column_config.TextColumn(width="large")})
+        cols = [P_STRAT, P_OFF, P_BENCH, P_SPY]
+        html = ('<table class="ptable"><tr><th>Measure</th>' + "".join(f'<th class="num">{c}</th>' for c in cols)
+                + '<th>What it means</th></tr>')
+        for group, measures in GROUPS.items():
+            html += f'<tr class="grp"><td colspan="{len(cols) + 2}">{group.upper()}</td></tr>'
+            for m in measures:
+                html += f"<tr><td>{m}</td>" + "".join(
+                    f'<td class="num{" strat" if c == P_STRAT else ""}">{shown.loc[m, c]}</td>' for c in cols)
+                html += f'<td class="mean">{MEANING[m]}</td></tr>'
+        st.markdown(html + "</table>", unsafe_allow_html=True)
         st.caption("Daily returns 2005-2025. Risk-free rate: 3-month T-bill (FRED DTB3). Alphas and "
                    "betas from regressions of daily excess returns. Information ratio = annualised "
                    "mean ÷ volatility of the return difference to 70/30.")
@@ -394,10 +447,11 @@ def page_performance():
             x=alt.X("Year:O", title=None, axis=alt.Axis(labelAngle=0)),
             xOffset=alt.XOffset("Portfolio:N", sort=[P_STRAT, P_BENCH, P_SPY]),
             y=alt.Y("Return:Q", axis=alt.Axis(format="%"), title="Return in the year"),
-            color=alt.Color("Portfolio:N", scale=PORT_SCALE, legend=alt.Legend(orient="top", title=None)),
+            color=alt.Color("Portfolio:N", scale=PORT_SCALE,
+                            legend=alt.Legend(orient="top", title=None, values=[P_STRAT, P_BENCH, P_SPY])),
             tooltip=["Year:O", "Portfolio:N", alt.Tooltip("Return:Q", format=".1%")],
         ).properties(height=330)
-        st.altair_chart(bars, width="stretch")
+        st.altair_chart(white(bars), width="stretch")
         beat = (R["years"][P_STRAT] > R["years"][P_BENCH]).sum()
         st.caption(f"The strategy beat 70/30 in {beat} of {len(R['years'])} calendar years.")
 
@@ -427,8 +481,8 @@ def page_risk():
         card_head("Drawdown: distance below the previous peak",
                   "0% = at a new high. The deeper and wider a dip, the more painful it was to hold on.")
         dd = -R["dd"]
-        st.altair_chart(portfolio_line_chart(dd, list(dd.columns), fmt=".0%", height=300,
-                                             y_title="Below previous peak"), width="stretch")
+        st.altair_chart(white(portfolio_line_chart(dd, list(dd.columns), fmt=".0%", height=300,
+                                             y_title="Below previous peak")), width="stretch")
     st.write("")
     with card("stress"):
         card_head("Crisis test", "Return from the US market's peak to its trough in the three big "
@@ -476,7 +530,7 @@ def page_signal():
             shade = alt.Chart(reg[reg.regime == "defensive"]).mark_rect(opacity=.13, color="#F59E0B").encode(
                 x="from:T", x2="to:T")
             line = alt.Chart(lines).mark_line(strokeWidth=1.8).encode(
-                x=alt.X("Date:T", title=None), y=alt.Y("v:Q", title="Equity value / GDP"),
+                x=alt.X("Date:T", title=None), y=alt.Y("v:Q", title="Equity value / GDP", scale=alt.Scale(zero=False)),
                 color=alt.Color("Series:N", scale=alt.Scale(domain=["Valuation ratio", "Threshold"],
                                                             range=["#1E3A8A", "#F59E0B"]),
                                 legend=alt.Legend(orient="top", title=None)),
@@ -486,7 +540,7 @@ def page_signal():
                 tooltip=[alt.Tooltip("year:O", title="Decision for"), alt.Tooltip("quarter_used:N", title="Data used"),
                          alt.Tooltip("ratio:Q", format=".2f"), alt.Tooltip("threshold:Q", format=".2f"),
                          "regime:N"])
-            st.altair_chart((shade + line + dots).properties(height=330), width="stretch")
+            st.altair_chart(white((shade + line + dots).properties(height=330)), width="stretch")
     if not use_signal:
         return
     st.write("")
@@ -494,12 +548,15 @@ def page_signal():
     with left, card("effect"):
         card_head("What did the signal add?", "Strategy minus the same portfolio with the signal off.")
         d = lambda m: T.loc[m, P_STRAT] - T.loc[m, P_OFF]
-        st.markdown(
-            f'<p class="takeaway">Return: <b>{pp(d("Annualised average return"))}</b> a year</p>'
-            f'<p class="takeaway">Volatility: <b>{pp(d("Annualised volatility"))}</b></p>'
-            f'<p class="takeaway">Sharpe ratio: <b>{d("Sharpe ratio"):+.2f}</b></p>'
-            f'<p class="takeaway">Worst fall: <b>{pp(d("Maximum drawdown"))}</b></p>',
-            unsafe_allow_html=True)
+        rows = [("Return per year", d("Annualised average return"), pp, True),
+                ("Volatility", d("Annualised volatility"), pp, False),
+                ("Sharpe ratio", d("Sharpe ratio"), lambda x: f"{x:+.3f}", True),
+                ("Worst fall (max drawdown)", d("Maximum drawdown"), pp, False)]
+        html = ""
+        for label, diff, fmt, higher_better in rows:
+            text, kind = compare_chip(diff, fmt, higher_better, suffix="")
+            html += f'<div class="effect"><span>{label}</span><span class="chip chip-{kind}">{text}</span></div>'
+        st.markdown(html, unsafe_allow_html=True)
         n_def = (R["regimes"]["regime"] == "defensive").sum()
         st.caption(f"Defensive in {n_def} of {len(R['regimes'])} years. Valuation predicts long-run "
                    "returns only weakly and is a poor one-year timing tool: markets kept rising for "
@@ -522,12 +579,18 @@ def page_portfolio():
     left, right = st.columns([1, 1.6], gap="medium")
     with left, card("targets"):
         card_head("Target weights per regime", "Reset on the first trading day of each January.")
-        tw = pd.DataFrame({"Base": BASE_W, "Defensive": DEFENSIVE_W})
-        tw.insert(0, "Fund", [ETF_INFO[t][0] for t in tw.index])
-        tw.insert(1, "Role", [ETF_INFO[t][1] for t in tw.index])
-        st.dataframe(tw.rename_axis("ETF").reset_index(), hide_index=True, width="stretch",
-                     column_config={"Base": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=.5),
-                                    "Defensive": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=.5)})
+        html = ""
+        for t, (fund, role) in ETF_INFO.items():
+            color = ETF_SCALE.range[list(BASE_W).index(t)]
+            html += (f'<div class="alloc-row"><div class="alloc-head"><span>{t} · {role}</span>'
+                     f'<span>{BASE_W[t]:.0%} → {DEFENSIVE_W[t]:.0%}</span></div>'
+                     f'<div class="alloc-desc">{fund}</div>'
+                     f'<div class="alloc-bar" title="Base"><div class="alloc-fill" style="width:{BASE_W[t] * 250:.0f}%;'
+                     f'background:{color}"></div></div>'
+                     f'<div class="alloc-bar" title="Defensive"><div class="alloc-fill" style="width:'
+                     f'{DEFENSIVE_W[t] * 250:.0f}%;background:{color};opacity:.45"></div></div></div>')
+        st.markdown('<div class="card-sub">Upper bar = <b>base</b>, lower (lighter) bar = <b>defensive</b>.</div>'
+                    + html, unsafe_allow_html=True)
         st.caption("Base: 70% equity / 20% bonds / 10% gold, with equal growth and value sleeves. "
                    "Defensive: 65 / 25 / 10, tilted from growth to value.")
     with right, card("weights"):
@@ -543,7 +606,7 @@ def page_portfolio():
             order=alt.Order("order:Q"),
             tooltip=[alt.Tooltip("Date:T", format="%b %Y"), "ETF:N", alt.Tooltip("Weight:Q", format=".1%")],
         ).properties(height=300)
-        st.altair_chart(area, width="stretch")
+        st.altair_chart(white(area), width="stretch")
     st.write("")
     with card("trades"):
         card_head("Every trade the strategy made",
@@ -556,7 +619,7 @@ def page_portfolio():
             "Turnover (% of portfolio)": 100 * tr["turnover"].values,
             "Cost (% of portfolio)": 100 * tr["cost"].values,
         })
-        log.loc[0, "Date"] = f"{R['start']:%Y-%m-%d} (initial purchase, cost booked next day)"
+        log.loc[0, "Date"] = f"{R['start']:%Y-%m-%d} · initial purchase"
         log.loc[0, "Regime"] = regime_of(R["start"].year)
         st.dataframe(log, hide_index=True, width="stretch", height=min(35 * len(log) + 38, 420),
                      column_config={"Turnover (% of portfolio)": st.column_config.NumberColumn(format="%.1f%%"),
