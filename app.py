@@ -10,6 +10,8 @@ reproduces the notebook. This file only orchestrates engine calls, draws charts 
 Run locally:  pip install -r requirements.txt  then  streamlit run app.py
 """
 
+import re
+
 import altair as alt
 import numpy as np
 import pandas as pd
@@ -128,7 +130,9 @@ def html(x):
 
 
 def pct(x, d=1):
-    return "–" if pd.isna(x) else f"{x:.{d}%}"
+    if pd.isna(x):
+        return "–"
+    return f"{0.0 if abs(x) < 5e-7 else x:.{d}%}"
 
 
 def pp(x, d=1):
@@ -140,7 +144,8 @@ def money(x):
 
 
 def chip(diff, fmt, higher_is_better=True, suffix=""):
-    if pd.isna(diff) or abs(diff) < 1e-9:
+    shown = fmt(diff) if not pd.isna(diff) else "0"
+    if pd.isna(diff) or float(re.sub(r"[^0-9.]", "", shown) or 0) == 0:   # rounds to zero -> neutral
         kind = "neutral"
     else:
         kind = "good" if (diff > 0) == higher_is_better else "bad"
@@ -234,7 +239,7 @@ def bar_years(df, colors, height=320, fmt=".0%", title="Return"):
     names = list(df.columns)
     pick = alt.selection_point(fields=["Series"], bind="legend")
     return white(alt.Chart(data).mark_bar(cornerRadiusTopLeft=2, cornerRadiusTopRight=2).encode(
-        x=alt.X("Year:O", title=None, axis=alt.Axis(labelAngle=0)),
+        x=alt.X("Year:O", title=None, axis=alt.Axis(labelAngle=0), sort=list(df.index)),
         xOffset=alt.XOffset("Series:N", sort=names),
         y=alt.Y("v:Q", title=title, axis=alt.Axis(format=fmt)),
         color=alt.Color("Series:N", scale=alt.Scale(domain=names, range=[colors[n] for n in names]),
@@ -257,7 +262,9 @@ def heatmap(df, fmt=".1%", scheme="redyellowgreen", domain_mid=0.0, height=None,
     rect = base.mark_rect(cornerRadius=3).encode(color=color, tooltip=[
         alt.Tooltip("row:O", title=y_title or ""), alt.Tooltip("col:O", title=x_title or ""),
         alt.Tooltip("v:Q", format=fmt)])
-    text = base.mark_text(fontSize=10.5).encode(text=alt.Text("v:Q", format=fmt), color=alt.value("#0B1220"))
+    text = base.mark_text(fontSize=10.5).encode(
+        text=alt.Text("v:Q", format=fmt),
+        color=alt.condition(f"abs(datum.v - {domain_mid}) > {0.62 * lim}", alt.value("#FFFFFF"), alt.value("#0B1220")))
     return white((rect + text).properties(height=height or 24 * len(df) + 30))
 
 
@@ -341,7 +348,7 @@ def scenario_lab(tc_bps, use_signal, pub_lag, window_years, first, last):
                          "Max drawdown vs signal off": st_["Maximum drawdown"] - off_stats["Maximum drawdown"],
                          "Defensive years": int((tab["regime"] == "defensive").sum())})
     periods = {}
-    mid = first + (last - first) // 2
+    mid = first + (last - first + 1) // 2 - 1          # 2005-2025 -> 2005-2014 and 2015-2025, as in the notebook
     for a, b_ in [(first, mid), (mid + 1, last)]:
         if b_ - a < 1:
             continue
@@ -473,7 +480,7 @@ def page_overview():
         st.altair_chart(time_chart(g, "Value ($)", fmt="$,.0f", log=log, dashed=[P_OFF],
                                    shade=regime_shading(REG), brush=True), width="stretch")
         end = g.iloc[-1]
-        html('<div class="chips">' + "".join(
+        html('<div class="chips" style="margin-top:.3rem">' + "".join(
             f'<span class="ctx" style="background:#fff;border-color:{PORT_COLOR[n]};color:#0B1220">'
             f'<span style="color:{PORT_COLOR[n]}">●</span>{n}: <b>{money(end[n])}</b></span>' for n in SHOWN) + "</div>")
     with right:
@@ -511,32 +518,33 @@ def page_overview():
                     ("Beta vs US stock market", f"{T.loc['Beta vs SPY (market)', P_STRAT]:.2f}")]
             html("".join(f'<div class="row"><span>{a_}</span><b>{b_}</b></div>' for a_, b_ in rows))
 
-    st.write("")
-    with card("takeaways"):
-        head("What the evidence says", "Plain-language reading of the numbers above, updated for the chosen scenario.")
-        a = T.loc["Alpha vs 70/30 (annualised)", P_STRAT]
-        t = T.loc["  t-stat of alpha vs 70/30", P_STRAT]
-        lines = [
-            f"<b>Growth.</b> {money(10_000)} invested on {R['start']:%-d %b %Y} became "
-            f"<b>{money(10_000 * T.loc['Final value of 1', P_STRAT])}</b> "
-            f"({pct(T.loc['Compound annual growth rate', P_STRAT])} a year), against "
-            f"{money(10_000 * T.loc['Final value of 1', P_BENCH])} for a simple 70/30 portfolio and "
-            f"{money(10_000 * T.loc['Final value of 1', P_SPY])} for 100% US stocks.",
-            f"<b>Risk.</b> Volatility of {pct(T.loc['Annualised volatility', P_STRAT])} and a worst fall of "
-            f"{pct(T.loc['Maximum drawdown', P_STRAT], 0)}, versus {pct(T.loc['Maximum drawdown', P_BENCH], 0)} for "
-            f"70/30 and {pct(T.loc['Maximum drawdown', P_SPY], 0)} for US stocks. Sharpe ratio "
-            f"{T.loc['Sharpe ratio', P_STRAT]:.2f} vs {T.loc['Sharpe ratio', P_BENCH]:.2f}.",
-            f"<b>Skill or luck?</b> Alpha versus 70/30 is {a:+.2%} a year with t = {t:.2f}: "
-            + ("statistically distinguishable from zero." if abs(t) >= 2 else
-               "not distinguishable from luck. The honest claim is a similar risk-adjusted return with a "
-               "smoother ride, not outperformance."),
-        ]
-        if use_signal:
-            n_def = int((REG["regime"] == "defensive").sum())
-            lines.append(f"<b>The valuation switch</b> was defensive in {n_def} of {len(REG)} years. Versus always "
-                         f"holding the base weights it changed return by {pp(diff('Annualised average return', P_STRAT, P_OFF))} "
-                         f"and volatility by {pp(diff('Annualised volatility', P_STRAT, P_OFF))} a year.")
-        html("".join(f'<div class="take">{x}</div>' for x in lines))
+    with left:
+        st.write("")
+        with card("takeaways"):
+            head("What the evidence says", "Plain-language reading of the numbers, updated for the chosen scenario.")
+            a = T.loc["Alpha vs 70/30 (annualised)", P_STRAT]
+            t = T.loc["  t-stat of alpha vs 70/30", P_STRAT]
+            lines = [
+                f"<b>Growth.</b> {money(10_000)} invested on {R['start']:%-d %b %Y} became "
+                f"<b>{money(10_000 * T.loc['Final value of 1', P_STRAT])}</b> "
+                f"({pct(T.loc['Compound annual growth rate', P_STRAT])} a year), against "
+                f"{money(10_000 * T.loc['Final value of 1', P_BENCH])} for a simple 70/30 portfolio and "
+                f"{money(10_000 * T.loc['Final value of 1', P_SPY])} for 100% US stocks.",
+                f"<b>Risk.</b> Volatility of {pct(T.loc['Annualised volatility', P_STRAT])} and a worst fall of "
+                f"{pct(T.loc['Maximum drawdown', P_STRAT], 0)}, versus {pct(T.loc['Maximum drawdown', P_BENCH], 0)} for "
+                f"70/30 and {pct(T.loc['Maximum drawdown', P_SPY], 0)} for US stocks. Sharpe ratio "
+                f"{T.loc['Sharpe ratio', P_STRAT]:.2f} vs {T.loc['Sharpe ratio', P_BENCH]:.2f}.",
+                f"<b>Skill or luck?</b> Alpha versus 70/30 is {a:+.2%} a year with t = {t:.2f}: "
+                + ("statistically distinguishable from zero." if abs(t) >= 2 else
+                   "not distinguishable from luck. The honest claim is a similar risk-adjusted return with a "
+                   "smoother ride, not outperformance."),
+            ]
+            if use_signal:
+                n_def = int((REG["regime"] == "defensive").sum())
+                lines.append(f"<b>The valuation switch</b> was defensive in {n_def} of {len(REG)} years. Versus always "
+                             f"holding the base weights it changed return by {pp(diff('Annualised average return', P_STRAT, P_OFF))} "
+                             f"and volatility by {pp(diff('Annualised volatility', P_STRAT, P_OFF))} a year.")
+            html("".join(f'<div class="take">{x}</div>' for x in lines))
 
 
 # =============================================================================
@@ -666,7 +674,7 @@ def page_performance():
         a_ = R["assets"].copy()
         etfs = pd.DataFrame({"Name": a_.index, "Vol": a_["Volatility"].values, "CAGR": a_["CAGR"].values,
                              "Kind": "ETF", "Sharpe": a_["Sharpe ratio"].values})
-        ports = [P_STRAT, P_BENCH, P_SPY] + ([P_OFF] if use_signal else [])
+        ports = [P_STRAT, P_BENCH] + ([P_OFF] if use_signal else [])   # 100% SPY = the SPY dot
         pf = pd.DataFrame({"Name": ports, "Vol": [T.loc["Annualised volatility", n] for n in ports],
                            "CAGR": [T.loc["Compound annual growth rate", n] for n in ports], "Kind": "Portfolio",
                            "Sharpe": [T.loc["Sharpe ratio", n] for n in ports]})
@@ -678,15 +686,22 @@ def page_performance():
             y=alt.Y("CAGR:Q", title="Compound annual growth rate", axis=alt.Axis(format=".0%")),
             tooltip=["Name:N", alt.Tooltip("CAGR:Q", format=".2%"), alt.Tooltip("Vol:Q", title="Volatility", format=".2%"),
                      alt.Tooltip("Sharpe:Q", format=".2f")])
-        dots = base.mark_point(filled=True, opacity=.95).encode(
-            color=alt.Color("Name:N", scale=alt.Scale(domain=names, range=[color_map[n] for n in names]), legend=None),
-            shape=alt.Shape("Kind:N", scale=alt.Scale(domain=["ETF", "Portfolio"], range=["circle", "diamond"]),
-                            legend=alt.Legend(orient="top", title=None)),
-            size=alt.condition(alt.datum.Kind == "Portfolio", alt.value(260), alt.value(110)))
-        labels = base.mark_text(dx=9, dy=-9, align="left", fontSize=11.5, color="#0B1220").encode(text="Name:N")
-        st.altair_chart(white((dots + labels).properties(height=420)), width="stretch")
-        st.caption("Combining assets with low correlation (bonds, gold) gives the portfolios a lower volatility "
-                   "than any equity ETF on its own: diversification.")
+        etf_dots = base.transform_filter(alt.datum.Kind == "ETF").mark_circle(size=120, opacity=.9).encode(
+            color=alt.Color("Name:N", scale=alt.Scale(domain=list(etfs["Name"]),
+                                                      range=[color_map[n] for n in etfs["Name"]]), legend=None))
+        port_dots = base.transform_filter(alt.datum.Kind == "Portfolio").mark_point(
+            shape="diamond", filled=True, size=320, opacity=1, stroke="#FFFFFF", strokeWidth=1.5).encode(
+            color=alt.Color("Name:N", scale=alt.Scale(domain=ports, range=[PORT_COLOR[n] for n in ports]),
+                            legend=alt.Legend(orient="top", title="Portfolios (diamonds)")))
+        right_lab = base.transform_filter((alt.datum.Kind == "ETF") & (alt.datum.Name != "SPY")).mark_text(
+            dx=10, align="left", fontSize=12, fontWeight="bold", color="#334155").encode(text="Name:N")
+        left_lab = base.transform_filter(alt.datum.Name == "SPY").mark_text(
+            dx=-10, align="right", fontSize=12, fontWeight="bold", color="#334155").encode(text="Name:N")
+        chart = alt.layer(etf_dots, port_dots, right_lab, left_lab).resolve_scale(color="independent")
+        st.altair_chart(white(chart.properties(height=420)), width="stretch")
+        st.caption("Circles = single ETFs (SPY = the 100% SPY benchmark); diamonds = portfolios. Combining assets with "
+                   "low correlation (bonds, gold) gives the portfolios a lower volatility than any equity ETF on its "
+                   "own: diversification.")
 
 
 # =============================================================================
@@ -734,8 +749,9 @@ def page_risk():
             else:
                 for col in ["Peak", "Trough", "Recovery"]:
                     ep[col] = ep[col].map(lambda x: "not yet" if pd.isna(x) else f"{x:%d %b %Y}")
+                ep["Depth"] = 100 * ep["Depth"]
                 st.dataframe(ep, hide_index=True, width="stretch", column_config={
-                    "Depth": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=.6),
+                    "Depth": st.column_config.ProgressColumn(format="%.1f%%", min_value=0, max_value=60),
                     "Trough to recovery (trading days)": st.column_config.NumberColumn(format="%d")})
     with tabs[1]:
         win = st.segmented_control("Window", [1, 3], default=1, key="risk_win", format_func=lambda w: f"{w}-year") or 1
@@ -768,7 +784,7 @@ def page_risk():
             st.caption("Bonds and gold cushioned 2008 and 2020. In 2022 stocks and bonds fell together as "
                        "inflation pushed rates up, so diversification helped much less.")
     with tabs[3]:
-        left, right = st.columns([1.5, 1], gap="medium")
+        left, right = st.columns([1.35, 1], gap="medium")
         with left, card("var_hist"):
             head("Daily returns and Value-at-Risk", "Histogram of the strategy's daily returns. Dashed line: 95% "
                  "daily VaR (5% of days were worse).")
@@ -786,7 +802,8 @@ def page_risk():
         with right, card("var_table"):
             head("Tail-risk table", "Historical estimates, as losses.")
             rows = ["Daily VaR 95%", "Daily CVaR 95%", "Monthly VaR 95%", "Monthly CVaR 95%", "Worst month"]
-            tab = d.loc[rows, [n for n in SHOWN]].map(lambda v: f"{v:.2%}")
+            tab = d.loc[rows, [P_STRAT, P_BENCH, P_SPY]].map(lambda v: f"{v:.2%}").rename(
+                columns={P_BENCH: "70/30", P_SPY: "SPY"})
             st.dataframe(tab.rename_axis("Measure").reset_index(), hide_index=True, width="stretch")
 
 
@@ -858,7 +875,7 @@ def page_benchmark():
         ex = pd.DataFrame({"Strategy": cls, "70/30": bench_cls}).reset_index(names="Class").melt(
             "Class", var_name="Portfolio", value_name="w")
         ch = alt.Chart(ex).mark_bar(cornerRadiusEnd=3).encode(
-            y=alt.Y("Class:N", title=None, sort=list(bench_cls.index)),
+            y=alt.Y("Class:N", title=None, sort=list(bench_cls.index), axis=alt.Axis(labelLimit=220)),
             yOffset=alt.YOffset("Portfolio:N"),
             x=alt.X("w:Q", title="Average weight", axis=alt.Axis(format=".0%")),
             color=alt.Color("Portfolio:N", scale=alt.Scale(domain=["Strategy", "70/30"],
@@ -918,7 +935,7 @@ def page_signal():
     if not use_signal:
         return
     st.write("")
-    left, mid, right = st.columns([1, 1.25, 1.25], gap="medium")
+    left, mid, right = st.columns([1, 1.2, 1.3], gap="medium")
     with left, card("effect"):
         head("What did the signal add?", "Strategy minus the same portfolio with the signal off.")
         rows = [("Return per year", diff("Annualised average return", P_STRAT, P_OFF), pp, True),
@@ -931,7 +948,8 @@ def page_signal():
         st.caption(f"Defensive in {n_def} of {len(REG)} years. Valuation predicts long-run returns only weakly "
                    "and is a poor one-year timing tool.")
     with mid, card("yeardiff"):
-        head("Year by year: signal on − off", "Bars are zero in base years (same weights).")
+        head("Year by year: signal on − off", "Close to zero in base years (same weights; only the first trading "
+             "day and switching costs differ).")
         yd = (R["years"][P_STRAT] - R["years"][P_OFF]).rename("d").to_frame().reset_index(names="Year")
         yd["regime"] = yd["Year"].map(REG["regime"])
         ch = alt.Chart(yd).mark_bar(cornerRadius=2).encode(
@@ -945,9 +963,11 @@ def page_signal():
         reg = REG.copy()
         reg.columns = ["Data used", "Ratio", "Threshold", "Regime"]
         st.dataframe(reg.rename_axis("Year").reset_index(), hide_index=True, width="stretch", height=250,
-                     column_config={"Ratio": st.column_config.NumberColumn(format="%.2f"),
-                                    "Threshold": st.column_config.NumberColumn(format="%.2f"),
-                                    "Year": st.column_config.NumberColumn(format="%d")})
+                     column_config={"Year": st.column_config.NumberColumn(format="%d", width="small"),
+                                    "Data used": st.column_config.TextColumn("Data", width="small"),
+                                    "Ratio": st.column_config.NumberColumn(format="%.2f", width="small"),
+                                    "Threshold": st.column_config.NumberColumn("Thresh.", format="%.2f", width="small"),
+                                    "Regime": st.column_config.TextColumn(width="small")})
 
 
 # =============================================================================
@@ -990,12 +1010,13 @@ def page_portfolio():
     with left, card("universe"):
         head("The building blocks", f"Each ETF on its own over {first}–{last} (total returns, daily data).")
         a = R["assets"].loc[[t for t in ETF_INFO if t in R["assets"].index]].copy()
+        a[["CAGR", "Volatility", "Max drawdown"]] *= 100
         a.insert(0, "Role", [ETF_INFO[t][1] for t in a.index])
         a.insert(1, "Fee", [ETF_INFO[t][2] for t in a.index])
         st.dataframe(a.rename_axis("ETF").reset_index(), hide_index=True, width="stretch", column_config={
-            "CAGR": st.column_config.NumberColumn(format="percent"),
-            "Volatility": st.column_config.NumberColumn(format="percent"),
-            "Max drawdown": st.column_config.NumberColumn(format="percent"),
+            "CAGR": st.column_config.NumberColumn(format="%.1f%%"),
+            "Volatility": st.column_config.NumberColumn(format="%.1f%%"),
+            "Max drawdown": st.column_config.NumberColumn(format="%.1f%%"),
             "Sharpe ratio": st.column_config.NumberColumn(format="%.2f"),
             "Beta vs SPY": st.column_config.NumberColumn(format="%.2f")})
         st.caption("Fee = annual expense ratio, already deducted in the adjusted prices.")
@@ -1011,10 +1032,10 @@ def page_portfolio():
         log = pd.DataFrame({
             "Date": [f"{R['start']:%Y-%m-%d} · initial purchase"] + [f"{d:%Y-%m-%d}" for d in tr.index],
             "Regime": [regime_of(R["start"].year)] + [regime_of(d.year) for d in tr.index],
-            "Turnover": [t0] + list(tr["turnover"]), "Cost": [c0] + list(tr["cost"])})
+            "Turnover": [100 * t0] + list(100 * tr["turnover"]), "Cost": [100 * c0] + list(100 * tr["cost"])})
         st.dataframe(log, hide_index=True, width="stretch", height=min(35 * len(log) + 38, 400), column_config={
-            "Turnover": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1),
-            "Cost": st.column_config.NumberColumn("Cost (share of portfolio)", format="percent")})
+            "Turnover": st.column_config.ProgressColumn(format="%.1f%%", min_value=0, max_value=100),
+            "Cost": st.column_config.NumberColumn("Cost (% of portfolio)", format="%.3f%%")})
         st.caption(f"Average turnover at the January rebalances: {pct(T.loc['Average annual turnover', P_STRAT])} "
                    f"a year → rebalancing costs {T.loc['Cost drag per year', P_STRAT]:.3%} a year, plus a one-off "
                    f"{c0:.2%} for the initial purchase.")
