@@ -19,20 +19,33 @@ The portfolio is **defensive** when the market value of US corporate equity divi
 NCBEILQ027S / GDP), taken from Q2 of the previous year, is above its median over the previous 10 years.
 Benchmarks: 70% SPY / 30% AGG (rebalanced annually) and 100% SPY. Transaction costs apply to all portfolios.
 
-## What you can change in the app
+## What the app shows
+| Page | Content |
+|---|---|
+| Overview | Key measures vs 70/30, interactive growth of an investment (zoom, log/linear, any amount), current positioning, scorecard, plain-language conclusions |
+| Performance | Full performance table with explanations, calendar-year and monthly returns, rolling 1/3/5-year return, volatility and Sharpe, return distribution, risk-vs-return map |
+| Risk | Underwater chart, five deepest drawdowns, rolling volatility and beta, crisis test, Value-at-Risk and expected shortfall |
+| Benchmark & attribution | Relative wealth vs 70/30, rolling alpha, return contribution by ETF, exposure vs the benchmark |
+| Valuation signal | How the switch works, valuation ratio vs threshold, decision log, what the signal added year by year |
+| Portfolio | Target weights, weight drift, statistics and correlations of the six ETFs, full trade log |
+| Scenario lab | Transaction-cost sensitivity, signal-design grid (threshold window x data lag), sub-period check |
+| Method & integrity | Live model checks, pipeline, formulas, limitations |
+
+## What you can change
 - Valuation signal on or off
 - Transaction costs (0-100 basis points)
 - Which quarter of valuation data is used in January (Q2 or Q3 of the previous year)
 - Length of the window for the "expensive" threshold (5, 10 or 15 years)
-- Sample period (any range of at least three calendar years between 2005 and 2025)
+- Backtest period (any range of at least three calendar years between 2005 and 2025)
 
-With the default settings the app reproduces the prospectus base case.
+With the default settings the app reproduces the prospectus base case (a green badge confirms it).
 
 ## Files
 | File | Content |
 |---|---|
 | `strategy.py` | All calculations: data download, signal, backtest, performance measures. Identical to the `%%writefile strategy.py` cell in our notebook. |
 | `app.py` | The user interface only (no financial calculations). |
+| `.streamlit/config.toml`, `assets/logo.svg` | Theme and logo. |
 | `requirements.txt` | Exact package versions the app was tested with. |
 
 ## Run locally

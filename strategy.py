@@ -169,7 +169,16 @@ def run_backtest(prices, weights, tc_bps):
 
     Returns
       results : DataFrame indexed by every trading day AFTER the initial investment with
-                ret_gross (before costs), ret (net), turnover, cost, value (growth of 1)
+                ret_gross   return before costs
+                ret         return net of ALL costs (the one-off initial purchase cost is
+                            deducted on the first day)
+                turnover    traded value / wealth at each annual REBALANCE (excl. the
+                            initial purchase, which is reported separately in .attrs)
+                cost        cost of each rebalance = tc x turnover (excl. initial purchase)
+                value       growth of 1, net of all costs
+                contrib_<ETF>  each ETF's contribution to ret_gross (weight at the start of
+                            the day x the ETF's return); they sum to ret_gross every day
+              .attrs: start_date, initial_turnover (= 1.0) and initial_cost (= tc x 1.0)
       held    : DataFrame of end-of-day portfolio weights (after any trade that day)
 
     Why a loop and not `returns @ weights`? Fixed weights every day would mean rebalancing
@@ -183,14 +192,16 @@ def run_backtest(prices, weights, tc_bps):
     tc = tc_bps / 10_000
 
     w = reb[dates[0]]                                # buy target weights at close of day 0
-    turnover0 = np.abs(w).sum()                      # = 1.0: everything is bought
-    pending_cost = tc * turnover0                    # paid at close of day 0
+    initial_turnover = np.abs(w).sum()               # = 1.0: everything is bought
+    initial_cost = tc * initial_turnover             # paid at close of day 0
 
     n = len(dates) - 1
     gross, net, turn, cost = (np.zeros(n) for _ in range(4))
     held = np.zeros((n, len(w)))
+    contrib = np.zeros((n, len(w)))
     for i in range(1, len(dates)):
         k = i - 1
+        contrib[k] = w * asset_ret[i]                 # start-of-day weight x asset return
         growth = w * (1 + asset_ret[i])              # value of each holding per 1 of wealth
         g = growth.sum() - 1                          # portfolio return over day i
         w = growth / growth.sum()                     # drifted weights at close of day i
@@ -200,16 +211,18 @@ def run_backtest(prices, weights, tc_bps):
             to = np.abs(target - w).sum()             # buys + sells, as share of wealth
             c = tc * to
             w = target
-        if k == 0:                                    # attach initial purchase cost
-            c, to = c + pending_cost, to + turnover0
         gross[k], turn[k], cost[k] = g, to, c
-        net[k] = (1 + g) * (1 - c) - 1                # costs paid out of end-of-day wealth
+        all_costs = c + initial_cost if k == 0 else c # initial purchase paid on day 0's close
+        net[k] = (1 + g) * (1 - all_costs) - 1        # costs paid out of end-of-day wealth
         held[k] = w
 
     results = pd.DataFrame({"ret_gross": gross, "ret": net, "turnover": turn, "cost": cost},
                            index=dates[1:])
     results["value"] = (1 + results["ret"]).cumprod()
-    results.attrs["start_date"] = dates[0]
+    for j, ticker in enumerate(prices.columns):
+        results[f"contrib_{ticker}"] = contrib[:, j]
+    results.attrs.update(start_date=dates[0], initial_turnover=float(initial_turnover),
+                         initial_cost=float(initial_cost))
     held = pd.DataFrame(held, index=dates[1:], columns=prices.columns)
     return results, held
 
@@ -259,9 +272,12 @@ def daily_rf(dtb3, index):
     Convention: DTB3/100/252. The rate earned over day t is the one known at the close of
     day t-1 (shift by one day); US bond-market holidays are forward-filled.
     """
-    rf = dtb3.dropna() / 100 / TRADING_DAYS
+    rf = dtb3.dropna().sort_index() / 100 / TRADING_DAYS
     rf = rf.reindex(rf.index.union(index)).ffill().shift(1)
-    return rf.reindex(index).rename("rf")
+    out = rf.reindex(index).rename("rf")
+    # no back-filling: that would use a LATER rate (look-ahead); fail loudly instead
+    assert out.notna().all(), "risk-free rate missing for some trading days"
+    return out
 
 
 def ols_alpha_beta(y, x):
@@ -309,7 +325,8 @@ def performance_table(results, rf, market_ret, bench_ret):
     te = active.std() * np.sqrt(TRADING_DAYS)
     value = growth_of_1(results)
     years = (value.index[-1] - value.index[0]).days / 365.25
-    turnover = results["turnover"].iloc[1:]            # exclude the initial purchase
+    cagr = value.iloc[-1] ** (1 / years) - 1
+    mdd = max_drawdown(value)
 
     return pd.Series({
         "Annualised average return": TRADING_DAYS * r.mean(),
@@ -323,10 +340,13 @@ def performance_table(results, rf, market_ret, bench_ret):
         "  t-stat of alpha vs 70/30": t_b,
         "Tracking error vs 70/30": te,
         "Information ratio vs 70/30": (TRADING_DAYS * active.mean() / te) if te > 1e-12 else np.nan,
-        "Compound annual growth rate": value.iloc[-1] ** (1 / years) - 1,
-        "Maximum drawdown": max_drawdown(value),
-        "Average annual turnover": turnover.sum() / years,
+        "Compound annual growth rate": cagr,
+        "Maximum drawdown": mdd,
+        "Calmar ratio": cagr / mdd if mdd > 0 else np.nan,
+        # both measured on annual rebalances only, so cost drag = turnover x tc exactly
+        "Average annual turnover": results["turnover"].sum() / years,
         "Cost drag per year": results["cost"].sum() / years,
+        "Initial purchase cost (one-off)": results.attrs["initial_cost"],
         "Final value of 1": value.iloc[-1],
     })
 
@@ -369,7 +389,8 @@ def calendar_year_returns(results):
 PERCENT_ROWS = {"Annualised average return", "Annualised volatility",
                 "Alpha vs SPY (annualised)", "Alpha vs 70/30 (annualised)",
                 "Tracking error vs 70/30", "Compound annual growth rate",
-                "Maximum drawdown", "Average annual turnover", "Cost drag per year"}
+                "Maximum drawdown", "Average annual turnover", "Cost drag per year",
+                "Initial purchase cost (one-off)"}
 
 
 def format_table(table):
@@ -382,7 +403,7 @@ def format_table(table):
                 v = 0.0                                   # avoid printing "-0.00%"
             if pd.isna(v):
                 out.loc[row, col] = "–"
-            elif row == "Cost drag per year":
+            elif row in ("Cost drag per year", "Initial purchase cost (one-off)"):
                 out.loc[row, col] = f"{v:.3%}"
             elif row in PERCENT_ROWS:
                 out.loc[row, col] = f"{v:.2%}"
@@ -397,3 +418,162 @@ def key_stats(results, rf, market_ret, bench_ret):
     return t[["Annualised average return", "Annualised volatility", "Sharpe ratio",
               "Alpha vs 70/30 (annualised)", "  t-stat of alpha vs 70/30",
               "Information ratio vs 70/30", "Maximum drawdown"]]
+
+
+# =============================================================================
+# 7. EXTRA ANALYTICS (used by the dashboard; same engine, so same numbers)
+# =============================================================================
+
+ASSET_CLASS = {"VTI": "US equity", "IWF": "US equity", "IWD": "US equity", "SPY": "US equity",
+               "EEM": "Emerging-market equity", "AGG": "US bonds", "GLD": "Gold"}
+
+
+def rolling_metrics(ret, rf, market_ret, bench_ret, window=TRADING_DAYS):
+    """Rolling-window statistics (window in trading days; 252 = 1 year).
+
+    Returns a DataFrame with the trailing compounded return, volatility, Sharpe ratio,
+    beta vs the market (SPY), alpha vs the 70/30 benchmark (annualised) and the trailing
+    return in excess of the benchmark. Same formulas as the full-sample measures.
+    """
+    ex, mex, bex = ret - rf, market_ret - rf, bench_ret - rf
+    roll = lambda x: x.rolling(window, min_periods=window)
+    # trailing return, compounded and annualised geometrically: exp(sum log(1+r) x 252/window) - 1
+    comp = lambda x: np.expm1(roll(np.log1p(x)).sum() * TRADING_DAYS / window)
+    beta_m = roll(ex).cov(mex) / roll(mex).var()
+    beta_b = roll(ex).cov(bex) / roll(bex).var()
+    return pd.DataFrame({
+        "return": comp(ret),
+        "volatility": roll(ret).std() * np.sqrt(TRADING_DAYS),
+        "sharpe": roll(ex).mean() / roll(ex).std() * np.sqrt(TRADING_DAYS),
+        "beta_spy": beta_m,
+        "alpha_bench": (roll(ex).mean() - beta_b * roll(bex).mean()) * TRADING_DAYS,
+        "excess_vs_bench": comp(ret) - comp(bench_ret),
+    })
+
+
+def drawdown_episodes(value, top=5):
+    """The `top` deepest drawdowns: peak, trough, recovery dates, depth and durations."""
+    dd = drawdown_series(value)
+    under = dd > 1e-12
+    groups = (under != under.shift()).cumsum()[under]
+    rows = []
+    for _, days in groups.groupby(groups):
+        idx = days.index
+        peak = value.index[value.index.get_loc(idx[0]) - 1]
+        trough = dd.loc[idx].idxmax()
+        after = value.index.get_loc(idx[-1]) + 1
+        recovery = value.index[after] if after < len(value) else pd.NaT
+        rows.append({
+            "Peak": peak, "Trough": trough, "Recovery": recovery,
+            "Depth": dd.loc[trough],
+            "Peak to trough (trading days)": value.index.get_loc(trough) - value.index.get_loc(peak),
+            "Trough to recovery (trading days)": (value.index.get_loc(recovery) - value.index.get_loc(trough))
+                                                 if pd.notna(recovery) else np.nan,
+        })
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return out
+    return out.sort_values("Depth", ascending=False).head(top).reset_index(drop=True)
+
+
+def monthly_returns(results):
+    """Monthly returns compounded from the growth-of-1 series (the first month starts at 1)."""
+    value = growth_of_1(results)
+    month_end = value.groupby(value.index.to_period("M")).last()
+    return (month_end / month_end.shift(1).fillna(1.0) - 1).rename("return")
+
+
+def monthly_table(results):
+    """Year x month grid of monthly returns, plus the full calendar-year return."""
+    m = monthly_returns(results)
+    grid = pd.DataFrame({"year": m.index.year, "month": m.index.month, "r": m.values})
+    table = grid.pivot(index="year", columns="month", values="r")
+    table.columns = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
+                     "Nov", "Dec"][: table.shape[1]]
+    table["Year"] = calendar_year_returns(results)
+    return table
+
+
+def tail_risk(returns, level=0.95):
+    """Historical Value-at-Risk and Conditional VaR (expected shortfall), as positive losses."""
+    q = returns.quantile(1 - level)
+    return {"VaR": -q, "CVaR": -returns[returns <= q].mean()}
+
+
+def distribution_stats(results):
+    """Shape of the return distribution (monthly) and daily/monthly tail risk."""
+    d, m = results["ret"], monthly_returns(results)
+    td, tm = tail_risk(d), tail_risk(m)
+    return pd.Series({
+        "Best month": m.max(), "Worst month": m.min(), "Share of positive months": (m > 0).mean(),
+        "Skewness (monthly)": m.skew(), "Excess kurtosis (monthly)": m.kurt(),
+        "Daily VaR 95%": td["VaR"], "Daily CVaR 95%": td["CVaR"],
+        "Monthly VaR 95%": tm["VaR"], "Monthly CVaR 95%": tm["CVaR"],
+    })
+
+
+def asset_stats(prices, rf, market_ret):
+    """Stand-alone statistics of every ETF over the sample (daily data)."""
+    r = prices.pct_change().iloc[1:]
+    rf = rf.reindex(r.index)
+    rows = {}
+    for t in r:
+        value = (1 + r[t]).cumprod()
+        years = (r.index[-1] - prices.index[0]).days / 365.25
+        ex = r[t] - rf
+        _, beta, _ = ols_alpha_beta(ex, market_ret.reindex(r.index) - rf)
+        rows[t] = {"CAGR": value.iloc[-1] ** (1 / years) - 1,
+                   "Volatility": r[t].std() * np.sqrt(TRADING_DAYS),
+                   "Sharpe ratio": ex.mean() / ex.std() * np.sqrt(TRADING_DAYS),
+                   "Max drawdown": max_drawdown(pd.concat([pd.Series([1.0], index=[prices.index[0]]), value])),
+                   "Beta vs SPY": beta}
+    return pd.DataFrame(rows).T
+
+
+def correlation_matrix(prices):
+    """Correlation of MONTHLY returns (daily correlations are distorted by time-zone effects,
+    e.g. emerging markets close before New York)."""
+    month_end = prices.groupby(prices.index.to_period("M")).last()
+    return month_end.pct_change().dropna().corr()
+
+
+def yearly_contributions(results):
+    """Each ETF's contribution to the gross return, summed per calendar year.
+
+    Daily contributions (start-of-day weight x ETF return) add up exactly to the daily gross
+    return; summing them over a year is the usual arithmetic approximation (it ignores
+    compounding, so the yearly sum differs slightly from the compounded yearly return).
+    """
+    c = results.filter(like="contrib_")
+    c.columns = [x.replace("contrib_", "") for x in c.columns]
+    return c.groupby(c.index.year).sum()
+
+
+def class_weights(held):
+    """Average end-of-day weight per asset class over the sample."""
+    avg = held.mean()
+    return avg.groupby(avg.index.map(ASSET_CLASS)).sum()
+
+
+def integrity_checks(results, held, bench_results, rf, regimes, tc_bps, pub_lag_quarters):
+    """Model checks that can be verified independently every time the model runs."""
+    contrib = results.filter(like="contrib_").sum(axis=1)
+    checks = {
+        "Asset contributions add up to the daily gross return":
+            bool(np.allclose(contrib, results["ret_gross"])),
+        "Weights always sum to 100% and are never negative":
+            bool(np.allclose(held.sum(axis=1), 1) and (held >= -1e-12).all().all()),
+        "Trades only on the first trading day of each January":
+            bool(set(results.index[results["turnover"] > 0]) <= set(rebalance_dates(results.index))),
+        "Rebalancing costs = turnover x cost rate":
+            bool(np.allclose(results["cost"], results["turnover"] * tc_bps / 10_000)),
+        "Benchmark against itself: beta = 1 and alpha = 0":
+            (lambda a, b: bool(np.isclose(b, 1) and abs(a) < 1e-12))(
+                *ols_alpha_beta(bench_results["ret"] - rf, bench_results["ret"] - rf)[:2]),
+        "Risk-free rate available on every trading day": bool(rf.notna().all()),
+    }
+    if regimes is not None:
+        expected_q = {y: latest_usable_quarter(y, pub_lag_quarters) for y in regimes.index}
+        checks["Each January decision uses only data published before that date"] = all(
+            q == f"Q{expected_q[y].quarter} {expected_q[y].year}" for y, q in regimes["quarter_used"].items())
+    return checks
