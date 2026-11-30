@@ -331,6 +331,33 @@ def performance_table(results, rf, market_ret, bench_ret):
     })
 
 
+# S&P 500 peak-to-trough dates of the three big sell-offs in the sample
+STRESS_EPISODES = {
+    "Global financial crisis (9 Oct 2007 - 9 Mar 2009)": ("2007-10-09", "2009-03-09"),
+    "COVID crash (19 Feb - 23 Mar 2020)": ("2020-02-19", "2020-03-23"),
+    "2022 rate shock (3 Jan - 12 Oct 2022)": ("2022-01-03", "2022-10-12"),
+}
+
+
+def period_return(value, start, end):
+    """Return between two dates from a growth-of-1 series (last available value on each date)."""
+    return value.asof(pd.Timestamp(end)) / value.asof(pd.Timestamp(start)) - 1
+
+
+def stress_table(growth, episodes=STRESS_EPISODES):
+    """Return of each portfolio (columns of `growth`) during each stress episode inside the sample."""
+    first, last = growth.index[0], growth.index[-1]
+    rows = {name: {p: period_return(growth[p], a, b) for p in growth}
+            for name, (a, b) in episodes.items()
+            if pd.Timestamp(a) >= first and pd.Timestamp(b) <= last}
+    return pd.DataFrame(rows).T
+
+
+def trailing_threshold(ratio, window_quarters=40):
+    """The 'expensive' threshold through time: median of the last `window_quarters` values."""
+    return ratio.rolling(window_quarters, min_periods=window_quarters).median().rename("threshold")
+
+
 def calendar_year_returns(results):
     """Return in each calendar year, from the growth-of-1 series."""
     value = growth_of_1(results)
