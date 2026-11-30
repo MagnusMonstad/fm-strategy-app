@@ -27,6 +27,12 @@ DEFAULTS = dict(tc_bps=10, use_signal=True, pub_lag=2, window_years=10)
 
 st.set_page_config(page_title="Growth + Value with a valuation switch", layout="wide")
 
+# one colour per portfolio / ETF, used in every chart (readable in light and dark mode)
+PORT_NAMES = ["Strategy", "70/30 SPY/AGG", "100% SPY"]
+PORT_COLORS = alt.Scale(domain=PORT_NAMES, range=["#4C9BE8", "#E07B39", "#A0A0A0"])
+ETF_COLORS = alt.Scale(domain=list(BASE_W),
+                       range=["#1F4E79", "#4C9BE8", "#9DC3E6", "#70AD47", "#E07B39", "#D4AF37"])
+
 
 # -----------------------------------------------------------------------------
 # DATA (downloaded once per day and cached; not re-downloaded when a slider moves)
@@ -129,10 +135,11 @@ c4.metric("Maximum drawdown", f"{t.loc['Maximum drawdown', 'Strategy']:.1%}",
 # -----------------------------------------------------------------------------
 st.subheader("Growth of $1 (log scale)")
 g = growth.reset_index(names="Date").melt("Date", var_name="Portfolio", value_name="Value of $1")
-chart = alt.Chart(g).mark_line().encode(
-    x="Date:T",
-    y=alt.Y("Value of $1:Q", scale=alt.Scale(type="log")),
-    color=alt.Color("Portfolio:N", sort=list(growth.columns)),
+lo, hi = growth.min().min(), growth.max().max()
+chart = alt.Chart(g).mark_line(strokeWidth=1.6).encode(
+    x=alt.X("Date:T", title=None),
+    y=alt.Y("Value of $1:Q", scale=alt.Scale(type="log", domain=[lo * 0.95, hi * 1.05], nice=False)),
+    color=alt.Color("Portfolio:N", scale=PORT_COLORS, legend=alt.Legend(orient="top-left", title=None)),
     tooltip=["Date:T", "Portfolio:N", alt.Tooltip("Value of $1:Q", format=".2f")],
 ).properties(height=380)
 st.altair_chart(chart, width="stretch")
@@ -141,7 +148,10 @@ st.altair_chart(chart, width="stretch")
 # PERFORMANCE TABLE
 # -----------------------------------------------------------------------------
 st.subheader("Performance measures")
-st.dataframe(s.format_table(table), width="stretch", height=600)
+shown = s.format_table(table)
+shown.index = shown.index.str.strip()
+st.dataframe(shown.rename_axis("Measure").reset_index(), hide_index=True, width="stretch", height=600,
+             column_config={"Measure": st.column_config.TextColumn(width="large")})
 st.caption(
     "Daily returns, net of transaction costs. Average return x252, volatility x√252; Sharpe "
     "ratio uses the 3-month T-bill (FRED DTB3). Beta is not annualised. Alphas from regressions "
@@ -149,35 +159,39 @@ st.caption(
     "the alpha cannot be distinguished from luck. Information ratio = annualised mean / "
     "volatility of the return difference to 70/30.")
 
-col_a, col_b = st.columns(2)
-with col_a:
-    st.subheader("Calendar-year returns")
-    y = years.reset_index(names="Year").melt("Year", var_name="Portfolio", value_name="Return")
-    bars = alt.Chart(y).mark_bar().encode(
-        x=alt.X("Year:O"), xOffset="Portfolio:N",
-        y=alt.Y("Return:Q", axis=alt.Axis(format="%")),
-        color=alt.Color("Portfolio:N", sort=list(years.columns)),
-        tooltip=["Year:O", "Portfolio:N", alt.Tooltip("Return:Q", format=".1%")],
-    ).properties(height=320)
-    st.altair_chart(bars, width="stretch")
-with col_b:
-    st.subheader("Portfolio weights over time")
-    w = held.resample("ME").last().reset_index(names="Date").melt(
-        "Date", var_name="ETF", value_name="Weight")
-    area = alt.Chart(w).mark_area().encode(
-        x="Date:T", y=alt.Y("Weight:Q", stack="normalize", axis=alt.Axis(format="%")),
-        color=alt.Color("ETF:N", sort=list(BASE_W)),
-        tooltip=["Date:T", "ETF:N", alt.Tooltip("Weight:Q", format=".1%")],
-    ).properties(height=320)
-    st.altair_chart(area, width="stretch")
-    st.caption("Weights drift with prices during the year and are reset every January.")
+st.subheader("Calendar-year returns")
+y = years.reset_index(names="Year").melt("Year", var_name="Portfolio", value_name="Return")
+bars = alt.Chart(y).mark_bar().encode(
+    x=alt.X("Year:O", title=None, axis=alt.Axis(labelAngle=0)),
+    xOffset=alt.XOffset("Portfolio:N", sort=PORT_NAMES),
+    y=alt.Y("Return:Q", axis=alt.Axis(format="%")),
+    color=alt.Color("Portfolio:N", scale=PORT_COLORS, legend=alt.Legend(orient="top-left", title=None)),
+    tooltip=["Year:O", "Portfolio:N", alt.Tooltip("Return:Q", format=".1%")],
+).properties(height=320)
+st.altair_chart(bars, width="stretch")
+
+st.subheader("Portfolio weights over time")
+w = held.resample("ME").last().reset_index(names="Date").melt(
+    "Date", var_name="ETF", value_name="Weight")
+w["order"] = w["ETF"].map({e: i for i, e in enumerate(BASE_W)})      # stack in a fixed order
+area = alt.Chart(w).mark_area().encode(
+    x=alt.X("Date:T", title=None),
+    y=alt.Y("Weight:Q", stack="normalize", axis=alt.Axis(format="%")),
+    color=alt.Color("ETF:N", scale=ETF_COLORS, sort=list(BASE_W)),
+    order=alt.Order("order:Q"),
+    tooltip=["Date:T", "ETF:N", alt.Tooltip("Weight:Q", format=".1%")],
+).properties(height=320)
+st.altair_chart(area, width="stretch")
+st.caption("Month-end weights. They drift with prices during the year and are reset every January.")
 
 if use_signal:
     st.subheader("Valuation regime each year (no look-ahead)")
     reg = regimes.copy()
     reg["ratio"] = reg["ratio"].map("{:.2f}".format)
     reg["threshold"] = reg["threshold"].map("{:.2f}".format)
-    st.dataframe(reg.T, width="stretch")
+    reg.columns = ["Valuation data used", "Ratio", "Threshold (10-yr median)" if window_years == 10
+                   else f"Threshold ({window_years}-yr median)", "Regime"]
+    st.dataframe(reg, width="content", height=35 * len(reg) + 38)
     st.caption("Each January decision uses only valuation data published before that date.")
 
 st.divider()

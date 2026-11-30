@@ -4,7 +4,7 @@ Streamlit app for the group assignment of **2270 Financial Modelling (Nova SBE, 
 It backtests the same strategy as our Colab notebook, using the same code, and lets you change
 the assumptions and see the effect on performance against the benchmarks.
 
-- **Live app:** TODO paste the Streamlit URL
+- **Live app:** https://fm-group-bv-strategy.streamlit.app
 - **Group members:** TODO
 
 ## The strategy
