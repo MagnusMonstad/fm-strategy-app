@@ -1,10 +1,10 @@
 # Growth + Value with a valuation switch
 
-Streamlit app for the group assignment of **2270 Financial Modelling (Nova SBE, 2026/27), Moodle group BV**.
-It backtests the same strategy as our Colab notebook, using the same code, and lets you change
-the assumptions and see the effect on performance against the benchmarks.
+Streamlit app and Colab notebook for the group assignment of **2270 Financial Modelling (Nova SBE, 2026/27), Moodle group BV**.
+The app and the notebook use the same engine (`strategy.py`), so they produce the same numbers.
 
 - **Live app:** https://fm-group-bv-strategy.streamlit.app
+- **Notebook in Colab:** https://colab.research.google.com/github/MagnusMonstad/fm-strategy-app/blob/main/FM_group_BV_notebook.ipynb
 - **Group members:** TODO
 
 ## The strategy
@@ -15,35 +15,34 @@ A long-only ETF portfolio for young US retail investors, rebalanced on the first
 | Base | 40% | 10% | 10% | 10% | 20% | 10% |
 | Defensive | 35% | 5% | 15% | 10% | 25% | 10% |
 
-The portfolio is **defensive** when the market value of US corporate equity divided by GDP (FRED
-NCBEILQ027S / GDP), taken from Q2 of the previous year, is above its median over the previous 10 years.
-Benchmarks: 70% SPY / 30% AGG (rebalanced annually) and 100% SPY. Transaction costs apply to all portfolios.
+**Valuation signal.** For the January decision of year Y, take the market value of US corporate equity divided by
+GDP (FRED NCBEILQ027S / 1000 / GDP) in **Q3 of Y-1**, the latest quarter the Fed had published (its Z.1 release
+comes out in the second week of December). The portfolio is **defensive** when this value is strictly above the
+**75th percentile of the last 80 quarterly values (20 years)**, the current one included.
 
-## What the app shows
-| Page | Content |
-|---|---|
-| Overview | Key measures vs 70/30, interactive growth of an investment (zoom, log/linear, any amount), current positioning, scorecard, plain-language conclusions |
-| Performance | Full performance table with explanations, calendar-year and monthly returns, rolling 1/3/5-year return, volatility and Sharpe, return distribution, risk-vs-return map |
-| Risk | Underwater chart, five deepest drawdowns, rolling volatility and beta, crisis test, Value-at-Risk and expected shortfall |
-| Benchmark & attribution | Relative wealth vs 70/30, rolling alpha, return contribution by ETF, exposure vs the benchmark |
-| Valuation signal | How the switch works, valuation ratio vs threshold, decision log, what the signal added year by year |
-| Portfolio | Target weights, weight drift, statistics and correlations of the six ETFs, full trade log |
-| Scenario lab | Transaction-cost sensitivity, signal-design grid (threshold window x data lag), sub-period check |
-| Method & integrity | Live model checks, pipeline, formulas, limitations |
+Benchmarks: 70% SPY / 30% AGG (rebalanced annually) and 100% SPY. Transaction costs of 10 bps of traded value apply
+to all portfolios, including the initial purchase.
 
-## What you can change
-- Valuation signal on or off
-- Transaction costs (0-100 basis points)
-- Which quarter of valuation data is used in January (Q2 or Q3 of the previous year)
-- Length of the window for the "expensive" threshold (5, 10 or 15 years)
-- Backtest period (any range of at least three calendar years between 2005 and 2025)
+## Two views
+| View | For | Pages |
+|---|---|---|
+| **Simple** (default) | Young, new investors | **Start here**: the strategy in plain words, what $10,000 became, worst fall, honest verdict · **Your money**: savings-plan simulator (starting amount + monthly saving), how long to stay invested, good and bad years · **How it works**: the six funds, the yearly check explained, risks, glossary |
+| **Analyst** (toggle in the sidebar) | Analysts, examiners | Analyst dashboard · Performance (all measures, calendar, monthly, rolling, distribution, risk-return map) · Risk (drawdowns, rolling risk, crises, VaR/CVaR) · Benchmark & attribution · Valuation signal (decision log) · Portfolio (weights, drift, ETF statistics, correlations, trades) · Scenario lab (costs, signal-design grid, sub-periods) · Method & integrity (live checks, formulas, limitations) |
 
-With the default settings the app reproduces the prospectus base case (a green badge confirms it).
+The simple view always shows the prospectus base case. In the analyst view you can change:
+- valuation signal on or off
+- transaction costs (0-100 basis points)
+- valuation data used in January (Q3 of the previous year = base case, or Q2 = extra-safe)
+- "expensive" threshold (50th, 75th or 90th percentile) and the history it uses (10, 20 or 30 years)
+- backtest period (any range of at least three calendar years between 2005 and 2025)
+
+A green badge confirms when the settings equal the prospectus base case.
 
 ## Files
 | File | Content |
 |---|---|
-| `strategy.py` | All calculations: data download, signal, backtest, performance measures. Identical to the `%%writefile strategy.py` cell in our notebook. |
+| `FM_group_BV_notebook.ipynb` | The full analysis for the prospectus (runs in a fresh Colab session, 12 verification checks). |
+| `strategy.py` | All calculations: data download, signal, backtest, performance measures. Identical to the `%%writefile strategy.py` cell in the notebook. |
 | `app.py` | The user interface only (no financial calculations). |
 | `.streamlit/config.toml`, `assets/logo.svg` | Theme and logo. |
 | `requirements.txt` | Exact package versions the app was tested with. |

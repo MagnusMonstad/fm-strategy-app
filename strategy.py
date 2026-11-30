@@ -101,18 +101,25 @@ def valuation_ratio(equity_musd, gdp_busd):
 def latest_usable_quarter(year, pub_lag_quarters):
     """Date (FRED label) of the latest quarter usable for the January rebalance of `year`.
 
-    pub_lag_quarters = 2 -> Q2 of year-1 (FRED date (year-1)-04-01), published ~mid-Sept.
-    pub_lag_quarters = 1 -> Q3 of year-1 (FRED date (year-1)-07-01), published ~mid-Dec
-                            (or later: Q3 2025 was only released on 9 Jan 2026).
+    pub_lag_quarters = 1 -> Q3 of year-1 (FRED date (year-1)-07-01). BASE CASE.
+                            The Fed's Z.1 release comes out about 10 weeks after quarter end,
+                            in the second week of December for Q3 (e.g. 11 Dec 2014, 10 Dec 2020,
+                            12 Dec 2024), so Q3 was public before every January decision in
+                            2005-2025. Equivalent rule: a quarter is usable 90 days after it ends.
+    pub_lag_quarters = 2 -> Q2 of year-1 (FRED date (year-1)-04-01), published mid-September.
+                            Extra-safe variant (robustness check): it would also survive a late
+                            release, e.g. Q3 2025 was delayed to 9 Jan 2026 by the US shutdown.
     """
     return pd.Timestamp(year - 1, 1, 1) + pd.DateOffset(months=3 * (3 - pub_lag_quarters))
 
 
-def annual_regimes(ratio, years, pub_lag_quarters=2, window_quarters=40):
+def annual_regimes(ratio, years, pub_lag_quarters=1, window_quarters=80, pctl=0.75):
     """Base or defensive regime for each year's January rebalance.
 
-    For year Y: take the ratio in the latest usable quarter; 'expensive' if it is above the
-    median of the last `window_quarters` usable quarterly values (the current one included).
+    For year Y: take the ratio in the latest usable quarter (Q3 of Y-1 in the base case).
+    'Expensive' = the ratio is STRICTLY above the `pctl` percentile (0.75 = top quartile) of the
+    last `window_quarters` usable quarterly values, the current one included (80 = 20 years).
+    Percentile: pandas .quantile(pctl), linear interpolation (= Excel PERCENTILE.INC).
     Returns one row per year: the table that documents there is no look-ahead.
     """
     rows = []
@@ -122,7 +129,9 @@ def annual_regimes(ratio, years, pub_lag_quarters=2, window_quarters=40):
             raise KeyError(f"No valuation data for {q_date.date()} (needed for {year})")
         usable = ratio.loc[:q_date]                  # nothing after the usable quarter
         window = usable.iloc[-window_quarters:]
-        current, threshold = usable.iloc[-1], window.median()
+        if len(window) < window_quarters:
+            raise ValueError(f"Only {len(window)} quarters of history before {year}")
+        current, threshold = usable.iloc[-1], window.quantile(pctl)
         rows.append({
             "year": year,
             "quarter_used": f"Q{q_date.quarter} {q_date.year}",
@@ -238,12 +247,12 @@ def growth_of_1(results):
 # =============================================================================
 
 def run_strategy(prices, ratio, start_year, end_year, base_w, defensive_w,
-                 tc_bps=10, use_signal=True, pub_lag_quarters=2, window_quarters=40):
+                 tc_bps=10, use_signal=True, pub_lag_quarters=1, window_quarters=80, pctl=0.75):
     """Full strategy for a sample of calendar years. Returns (results, held, regime_table)."""
     p = prices.loc[str(start_year):str(end_year), list(base_w)]
     years = range(start_year, end_year + 1)
     if use_signal:
-        table = annual_regimes(ratio, years, pub_lag_quarters, window_quarters)
+        table = annual_regimes(ratio, years, pub_lag_quarters, window_quarters, pctl)
         regime = table["regime"]
     else:
         table = None
@@ -373,9 +382,9 @@ def stress_table(growth, episodes=STRESS_EPISODES):
     return pd.DataFrame(rows).T
 
 
-def trailing_threshold(ratio, window_quarters=40):
-    """The 'expensive' threshold through time: median of the last `window_quarters` values."""
-    return ratio.rolling(window_quarters, min_periods=window_quarters).median().rename("threshold")
+def trailing_threshold(ratio, window_quarters=80, pctl=0.75):
+    """The 'expensive' threshold through time: `pctl` percentile of the last `window_quarters` values."""
+    return ratio.rolling(window_quarters, min_periods=window_quarters).quantile(pctl).rename("threshold")
 
 
 def calendar_year_returns(results):
@@ -553,6 +562,65 @@ def class_weights(held):
     """Average end-of-day weight per asset class over the sample."""
     avg = held.mean()
     return avg.groupby(avg.index.map(ASSET_CLASS)).sum()
+
+
+def savings_plan(results, initial=10_000.0, monthly=0.0, tc_bps=10):
+    """Value of a savings plan: `initial` invested at the start, plus `monthly` on the first
+    trading day of every later month (bought at that day's close, earning from the next day).
+
+    Each new amount pays `tc_bps` on the purchase and is invested in the same mix the portfolio
+    holds that day, so the portfolio's daily returns (`results['ret']`, net of all costs) apply
+    to the whole balance. Returns a DataFrame with the balance and the cumulative amount paid in.
+    """
+    r = results["ret"]
+    tc = tc_bps / 10_000
+    start = results.attrs["start_date"]
+    month_start = pd.Series(r.index, index=r.index).groupby(r.index.to_period("M")).min()
+    buy_days = set(month_start[month_start.index > start.to_period("M")])
+    value = initial                               # initial cost is already inside the first return
+    paid = initial
+    vals, paids = [], []
+    for d, ret in r.items():
+        value *= 1 + ret
+        if monthly and d in buy_days:
+            value += monthly * (1 - tc)
+            paid += monthly
+        vals.append(value)
+        paids.append(paid)
+    out = pd.DataFrame({"balance": vals, "paid_in": paids}, index=r.index)
+    first = pd.DataFrame({"balance": [initial], "paid_in": [initial]}, index=[start])
+    return pd.concat([first, out])
+
+
+def holding_periods(value, horizons=(1, 3, 5, 10)):
+    """What would a buyer on ANY day have earned over the next h years? (h x 252 trading days)
+
+    For each horizon: share of start days with a gain, and the worst, median and best
+    annualised return (geometric) across all start days in the sample.
+    """
+    rows = {}
+    for h in horizons:
+        n = TRADING_DAYS * h
+        if len(value) <= n:
+            continue
+        growth = value.iloc[n:].to_numpy() / value.iloc[:-n].to_numpy()
+        ann = growth ** (1 / h) - 1
+        rows[f"{h} year{'s' if h > 1 else ''}"] = {
+            "Share of periods with a gain": float((growth > 1).mean()),
+            "Worst (per year)": float(ann.min()), "Median (per year)": float(np.median(ann)),
+            "Best (per year)": float(ann.max()), "Periods": len(ann)}
+    return pd.DataFrame(rows).T
+
+
+def recovery_time(value):
+    """Peak, trough and the calendar months from the trough of the deepest drawdown back to the peak."""
+    ep = drawdown_episodes(value, top=1)
+    if ep.empty:
+        return None
+    row = ep.iloc[0]
+    months = np.nan if pd.isna(row["Recovery"]) else (row["Recovery"] - row["Peak"]).days / 30.44
+    return {"peak": row["Peak"], "trough": row["Trough"], "recovery": row["Recovery"],
+            "depth": row["Depth"], "months_peak_to_recovery": months}
 
 
 def integrity_checks(results, held, bench_results, rf, regimes, tc_bps, pub_lag_quarters):

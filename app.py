@@ -2,8 +2,10 @@
 app.py -- "Growth + Value Strategy Console": interactive dashboard for the Group BV strategy
 2270 Financial Modelling, Nova SBE
 
-Structure (Lecture 1, "Modelling overview"):
+Structure (Lecture 1, "Modelling overview": complex calculations, simple user interface):
     variable assumptions (sidebar)  ->  engine (strategy.py)  ->  output (dashboard pages)
+Two views: SIMPLE (default) explains the strategy to young, new investors in plain language and
+always shows the prospectus base case; ANALYST adds every metric, chart and assumption.
 Every number is computed by strategy.py, the same file the Colab notebook runs, so the app
 reproduces the notebook. This file only orchestrates engine calls, draws charts and explains.
 
@@ -27,7 +29,9 @@ DEFENSIVE_W = {"VTI": .35, "IWF": .05, "IWD": .15, "EEM": .10, "AGG": .25, "GLD"
 BENCH_W = {"SPY": .70, "AGG": .30}
 START, END = "2005-01-03", "2026-01-01"           # yfinance end date is exclusive
 FIRST_YEAR, LAST_YEAR = 2005, 2025
-DEFAULTS = {"sig": True, "tc": 10, "lag": 2, "win": 10, "period": (FIRST_YEAR, LAST_YEAR)}
+# prospectus base case: Q3 data of the previous year, defensive when the ratio is in the top quartile
+# (above the 75th percentile) of its last 20 years, 10 bps costs, 2005-2025
+DEFAULTS = {"sig": True, "tc": 10, "lag": 1, "pctl": 75, "win": 20, "period": (FIRST_YEAR, LAST_YEAR)}
 GITHUB_URL = "https://github.com/MagnusMonstad/fm-strategy-app"
 
 ETF_INFO = {  # ticker: (fund, role, expense ratio)
@@ -38,6 +42,16 @@ ETF_INFO = {  # ticker: (fund, role, expense ratio)
     "AGG": ("iShares Core US Aggregate Bond ETF", "US investment-grade bonds", "0.03%"),
     "GLD": ("SPDR Gold Shares", "Gold", "0.40%"),
     "SPY": ("SPDR S&P 500 ETF Trust", "Benchmark: US large caps", "0.09%"),
+}
+
+# Plain-language description for new investors: (what it is, why it is in the portfolio)
+PLAIN = {
+    "VTI": ("The whole US stock market", "The core: about 3,600 US companies in one fund, at a 0.03% fee."),
+    "IWF": ("US growth companies", "Fast-growing, tech-heavy firms (e.g. Apple, Microsoft, Nvidia): the growth story."),
+    "IWD": ("US value companies", "Cheaper, established firms (banks, health care, energy): protection against overpaying."),
+    "EEM": ("Emerging markets", "Companies in China, India, Taiwan, Brazil and others: growth outside the US."),
+    "AGG": ("US bonds", "Loans to the US government and solid companies: usually calm when stocks fall."),
+    "GLD": ("Gold", "Physical gold: has often held up in crises and against inflation."),
 }
 
 # Colours: one per portfolio and per ETF, used consistently in every chart
@@ -109,6 +123,40 @@ st.markdown("""
 .check .ok {color: #059669; font-weight: 900;} .check .no {color: #DC2626; font-weight: 900;}
 .big-money {font-size: 1.6rem; font-weight: 800; color: #0B1220;}
 .hint {font-size: .76rem; color: #94A3B8; margin-top: .3rem;}
+/* ---------- simple (beginner) view ---------- */
+.hero {background: linear-gradient(135deg, #EEF2FF 0%, #F5F3FF 55%, #ECFEFF 100%); border: 1px solid #E0E7FF;
+    border-radius: 20px; padding: 1.5rem 1.7rem 1.35rem 1.7rem; margin-bottom: .2rem;}
+.hero-eyebrow {font-size: .72rem; font-weight: 800; letter-spacing: .12em; color: #4F46E5;}
+.hero-title {font-size: 2.05rem; font-weight: 850; color: #0B1220; line-height: 1.15; margin: .25rem 0 .5rem 0;}
+.hero-sub {font-size: 1rem; color: #334155; line-height: 1.55; max-width: 980px;}
+.hero-sub b {color: #0B1220;}
+.big {background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; padding: 1rem 1.15rem; height: 100%;
+    box-shadow: 0 1px 3px rgba(15,23,42,.04);}
+.big-label {font-size: .86rem; font-weight: 650; color: #475569;}
+.big-value {font-size: 2.05rem; font-weight: 850; color: #0B1220; margin: .2rem 0 .25rem 0;
+    font-variant-numeric: tabular-nums; line-height: 1.1;}
+.big-foot {font-size: .8rem; color: #64748B; line-height: 1.45;}
+.big-foot b {color: #334155;}
+.verdict {display: flex; gap: .65rem; align-items: flex-start; margin: .55rem 0; font-size: .92rem; color: #334155;
+    line-height: 1.5;}
+.verdict .ic {flex: 0 0 26px; height: 26px; border-radius: 99px; display: flex; align-items: center;
+    justify-content: center; font-weight: 900; font-size: .85rem;}
+.verdict .ic.good {background: #D1FAE5; color: #065F46;} .verdict .ic.warn {background: #FEF3C7; color: #92400E;}
+.verdict .ic.info {background: #E0E7FF; color: #3730A3;}
+.etf {display: flex; gap: .75rem; align-items: flex-start; padding: .6rem 0; border-bottom: 1px solid #F1F5F9;}
+.etf:last-child {border-bottom: none;}
+.etf .sw {flex: 0 0 12px; height: 12px; border-radius: 4px; margin-top: .3rem;}
+.etf .nm {font-weight: 750; color: #0B1220; font-size: .92rem;}
+.etf .tk {font-size: .72rem; color: #64748B; font-weight: 700; margin-left: .3rem;}
+.etf .ds {font-size: .82rem; color: #64748B; line-height: 1.4;}
+.etf .wt {margin-left: auto; text-align: right; font-weight: 800; color: #0B1220; white-space: nowrap;
+    font-variant-numeric: tabular-nums;}
+.etf .wt span {display: block; font-size: .7rem; color: #94A3B8; font-weight: 650;}
+.gloss {padding: .55rem 0; border-bottom: 1px solid #F1F5F9; font-size: .87rem; color: #334155; line-height: 1.45;}
+.gloss:last-child {border-bottom: none;}
+.gloss b {color: #0B1220;}
+.callout {background: #F8FAFC; border: 1px dashed #CBD5E1; border-radius: 12px; padding: .75rem .9rem;
+    font-size: .86rem; color: #334155; line-height: 1.5;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -281,10 +329,10 @@ def load_data():
 
 
 @st.cache_data(show_spinner="Running the backtest ...")
-def compute(tc_bps, use_signal, pub_lag, window_years, first, last):
+def compute(tc_bps, use_signal, pub_lag, pctl, window_years, first, last):
     prices, ratio, dtb3 = load_data()
     strat, held, regimes = s.run_strategy(prices, ratio, first, last, BASE_W, DEFENSIVE_W,
-                                          tc_bps, use_signal, pub_lag, 4 * window_years)
+                                          tc_bps, use_signal, pub_lag, 4 * window_years, pctl / 100)
     static, _, _ = s.run_strategy(prices, ratio, first, last, BASE_W, DEFENSIVE_W, tc_bps, False)
     bench = s.run_fixed_mix(prices, BENCH_W, first, last, tc_bps)
     spy = s.run_fixed_mix(prices, {"SPY": 1.0}, first, last, tc_bps)
@@ -313,55 +361,74 @@ def compute(tc_bps, use_signal, pub_lag, window_years, first, last):
         assets=s.asset_stats(window_prices, rf, spy["ret"]),
         corr=s.correlation_matrix(window_prices),
         daily={n: r["ret"] for n, r in res.items()},
-        ratio=ratio, threshold=s.trailing_threshold(ratio, 4 * window_years),
+        ratio=ratio, threshold=s.trailing_threshold(ratio, 4 * window_years, pctl / 100),
+        results=res,
+        holding={n: s.holding_periods(growth[n]) for n in [P_STRAT, P_BENCH, P_SPY]},
+        recovery={n: s.recovery_time(growth[n]) for n in [P_STRAT, P_BENCH, P_SPY]},
         checks=s.integrity_checks(strat, held, bench, rf, regimes, tc_bps, pub_lag),
         start=growth.index[0], end=growth.index[-1],
     )
 
 
 @st.cache_data(show_spinner="Running the scenario grid ...")
-def scenario_lab(tc_bps, use_signal, pub_lag, window_years, first, last):
+def scenario_lab(tc_bps, use_signal, pub_lag, pctl, window_years, first, last):
     """Re-runs the engine across many assumptions (only computed when this page is opened)."""
     prices, ratio, dtb3 = load_data()
 
     def stats(r, b, m):
         return s.key_stats(r, s.daily_rf(dtb3, r.index), m["ret"], b["ret"])
 
+    def run(bps=tc_bps, sig=use_signal, lag=pub_lag, pc=pctl, win=window_years, a=first, b_=last):
+        return s.run_strategy(prices, ratio, a, b_, BASE_W, DEFENSIVE_W, bps, sig, lag, 4 * win, pc / 100)
+
     cost_rows = []
     for bps in range(0, 101, 10):
-        r, _, _ = s.run_strategy(prices, ratio, first, last, BASE_W, DEFENSIVE_W, bps, use_signal,
-                                 pub_lag, 4 * window_years)
+        r, _, _ = run(bps=bps)
         b = s.run_fixed_mix(prices, BENCH_W, first, last, bps)
         cost_rows.append({"bps": bps, P_STRAT: s.growth_of_1(r).iloc[-1], P_BENCH: s.growth_of_1(b).iloc[-1]})
     bench = s.run_fixed_mix(prices, BENCH_W, first, last, tc_bps)
     spy = s.run_fixed_mix(prices, {"SPY": 1.0}, first, last, tc_bps)
-    off, _, _ = s.run_strategy(prices, ratio, first, last, BASE_W, DEFENSIVE_W, tc_bps, False)
+    off, _, _ = run(sig=False)
     off_stats = stats(off, bench, spy)
     grid = []
-    for lag in (2, 1):
-        for win in (5, 10, 15):
-            r, _, tab = s.run_strategy(prices, ratio, first, last, BASE_W, DEFENSIVE_W, tc_bps, True, lag, 4 * win)
-            st_ = stats(r, bench, spy)
-            grid.append({"Data used": "Q2 (safe)" if lag == 2 else "Q3 (risky)", "Window": f"{win} years",
-                         "Sharpe ratio": st_["Sharpe ratio"],
-                         "Return vs signal off": st_["Annualised average return"] - off_stats["Annualised average return"],
-                         "Max drawdown vs signal off": st_["Maximum drawdown"] - off_stats["Maximum drawdown"],
-                         "Defensive years": int((tab["regime"] == "defensive").sum())})
+    for lag in (1, 2):
+        for pc in (50, 75, 90):
+            for win in (10, 20, 30):
+                r, _, tab = run(sig=True, lag=lag, pc=pc, win=win)
+                st_ = stats(r, bench, spy)
+                grid.append({"Data used": LAG_NAME[lag], "Threshold": f"{pc}th percentile",
+                             "Window": f"{win} years",
+                             "Sharpe ratio": st_["Sharpe ratio"],
+                             "Return vs signal off": st_["Annualised average return"] - off_stats["Annualised average return"],
+                             "Volatility vs signal off": st_["Annualised volatility"] - off_stats["Annualised volatility"],
+                             "Max drawdown vs signal off": st_["Maximum drawdown"] - off_stats["Maximum drawdown"],
+                             "Defensive years": int((tab["regime"] == "defensive").sum())})
     periods = {}
     mid = first + (last - first + 1) // 2 - 1          # 2005-2025 -> 2005-2014 and 2015-2025, as in the notebook
     for a, b_ in [(first, mid), (mid + 1, last)]:
         if b_ - a < 1:
             continue
-        r, _, _ = s.run_strategy(prices, ratio, a, b_, BASE_W, DEFENSIVE_W, tc_bps, use_signal, pub_lag, 4 * window_years)
+        r, _, _ = run(a=a, b_=b_)
         bb = s.run_fixed_mix(prices, BENCH_W, a, b_, tc_bps)
         mm = s.run_fixed_mix(prices, {"SPY": 1.0}, a, b_, tc_bps)
         periods[f"{a}-{b_}"] = {"Strategy": stats(r, bb, mm), "70/30": stats(bb, bb, mm)}
     return pd.DataFrame(cost_rows).set_index("bps"), pd.DataFrame(grid), periods
 
 
+@st.cache_data(show_spinner=False)
+def money_paths(initial, monthly, tc_bps, use_signal, pub_lag, pctl, window_years, first, last):
+    """Savings-plan balances (initial + monthly) for the strategy and the two benchmarks."""
+    res = compute(tc_bps, use_signal, pub_lag, pctl, window_years, first, last)["results"]
+    out = {n: s.savings_plan(res[n], initial, monthly, tc_bps) for n in [P_STRAT, P_BENCH, P_SPY]}
+    paid = out[P_STRAT]["paid_in"].rename("Money paid in")
+    return pd.DataFrame({n: v["balance"] for n, v in out.items()}).join(paid)
+
+
 # =============================================================================
-# SIDEBAR: navigation + scenario controls
+# SIDEBAR: view switch + scenario controls (analyst view only)
 # =============================================================================
+LAG_NAME = {1: "Q3 of previous year", 2: "Q2 of previous year"}
+st.session_state.setdefault("pro", False)
 for k, v in DEFAULTS.items():
     st.session_state.setdefault(k, v)
 
@@ -371,36 +438,61 @@ def reset_assumptions():
         st.session_state[k] = v
 
 
+def open_analyst():
+    st.session_state["pro"] = True
+
+
 try:
     st.logo("assets/logo.svg", size="large")
 except Exception:                                         # the logo is decoration only
     pass
 
 with st.sidebar:
-    st.markdown("**SCENARIO**")
-    use_signal = st.toggle("Valuation signal", key="sig",
-                           help="On: defensive weights when US equities look expensive. Off: base weights every year.")
-    tc_bps = st.slider("Transaction cost (bps)", 0, 100, step=5, key="tc",
-                       help="Basis points of traded value, charged on every buy and sell, for the strategy AND "
-                            "the benchmarks. 10 bps = 0.10%.")
-    pub_lag = st.radio("Valuation data used in January", [2, 1], key="lag", disabled=not use_signal,
-                       format_func=lambda q: {2: "Q2 of previous year · safe", 1: "Q3 of previous year · risky"}[q],
-                       help="Q2 data are published by mid-September. Q3 data appear only around mid-December "
-                            "(Q3 2025 on 9 January 2026), so using Q3 risks look-ahead bias.")
-    window_years = st.select_slider("'Expensive' threshold window", [5, 10, 15], key="win",
-                                    disabled=not use_signal, format_func=lambda w: f"{w}-year median")
-    first, last = st.slider("Backtest period", FIRST_YEAR, LAST_YEAR, key="period")
-    is_default = all(st.session_state[k] == v for k, v in DEFAULTS.items())
-    st.button("Reset to prospectus base case", on_click=reset_assumptions, disabled=is_default,
-              width="stretch", icon=":material/restart_alt:")
-    st.caption("Data: Yahoo Finance & FRED, downloaded live, refreshed daily.")
+    pro = st.toggle("Analyst view", key="pro",
+                    help="Off: plain-language pages for new investors, always the prospectus base case. "
+                         "On: every metric, chart and assumption, and you can change the assumptions.")
+    if not pro:
+        st.caption("You are in the **simple view**: the strategy explained in plain words, with the settings "
+                   "used in our prospectus. Switch on **Analyst view** to see every number and to test other "
+                   "assumptions.")
+        use_signal, tc_bps, pub_lag = DEFAULTS["sig"], DEFAULTS["tc"], DEFAULTS["lag"]
+        pctl, window_years, (first, last) = DEFAULTS["pctl"], DEFAULTS["win"], DEFAULTS["period"]
+        is_default = True
+    else:
+        st.markdown("**SCENARIO**")
+        use_signal = st.toggle("Valuation signal", key="sig",
+                               help="On: defensive weights when US equities look expensive. Off: base weights "
+                                    "every year.")
+        tc_bps = st.slider("Transaction cost (bps)", 0, 100, step=5, key="tc",
+                           help="Basis points of traded value, charged on every buy and sell, for the strategy AND "
+                                "the benchmarks. 10 bps = 0.10%.")
+        pub_lag = st.radio("Valuation data used in January", [1, 2], key="lag", disabled=not use_signal,
+                           format_func=lambda q: {1: "Q3 of previous year · base case",
+                                                  2: "Q2 of previous year · extra-safe"}[q],
+                           help="The Fed publishes Q3 data in the second week of December, so Q3 was available "
+                                "before every January decision in 2005-2025 (base case). Q2 (published in "
+                                "September) is an extra-safe variant that would also survive a late release.")
+        pctl = st.select_slider("'Expensive' when above this percentile", [50, 75, 90], key="pctl",
+                                disabled=not use_signal,
+                                format_func=lambda q: {50: "50th (median)", 75: "75th (top quartile)",
+                                                       90: "90th (top decile)"}[q],
+                                help="Percentile of the ratio's own recent history. 75th = the market is in the "
+                                     "most expensive quarter of its recent range.")
+        window_years = st.select_slider("Recent history used for the threshold", [10, 20, 30], key="win",
+                                        disabled=not use_signal, format_func=lambda w: f"{w} years")
+        first, last = st.slider("Backtest period", FIRST_YEAR, LAST_YEAR, key="period")
+        is_default = all(st.session_state[k] == v for k, v in DEFAULTS.items())
+        st.button("Reset to prospectus base case", on_click=reset_assumptions, disabled=is_default,
+                  width="stretch", icon=":material/restart_alt:")
+    st.caption("Data: Yahoo Finance & FRED, downloaded live, refreshed daily. Educational project, not "
+               "investment advice.")
 
 if last - first < 2:
     st.error("Please choose a backtest period of at least three calendar years.")
     st.stop()
 
 try:
-    R = compute(tc_bps, use_signal, pub_lag, window_years, first, last)
+    R = compute(tc_bps, use_signal, pub_lag, pctl, window_years, first, last)
 except Exception as err:                                  # data source temporarily down
     st.error(f"Could not load or compute the data ({err}). Please reload in a minute.")
     st.stop()
@@ -409,12 +501,12 @@ T = R["table"]
 SHOWN = [P_STRAT, P_OFF, P_BENCH, P_SPY] if use_signal else [P_STRAT, P_BENCH, P_SPY]
 SAMPLE = f"{R['start']:%-d %b %Y} – {R['end']:%-d %b %Y}"
 REG = R["regimes"]
+RULE = f"{'Q3' if pub_lag == 1 else 'Q2'} data · {pctl}th pct of {window_years} yrs"
 
 
 def page_header(eyebrow, title, subtitle):
     chips = [("Signal " + ("on" if use_signal else "off"), use_signal), (f"{tc_bps} bps costs", True),
-             (f"{'Q2' if pub_lag == 2 else 'Q3'} data · {window_years}-yr median", use_signal),
-             (f"{first}–{last}", True)]
+             (RULE, use_signal), (f"{first}–{last}", True)]
     chip_html = "".join(f'<span class="ctx{"" if on else " off"}">{t}</span>' for t, on in chips)
     status = ('<span class="status base">PROSPECTUS BASE CASE</span>' if is_default
               else '<span class="status custom">CUSTOM SCENARIO</span>')
@@ -431,10 +523,345 @@ def diff(m, a=P_STRAT, b=P_BENCH):
 
 
 # =============================================================================
+# SIMPLE VIEW (for young, new investors): plain language, base case, three pages
+# =============================================================================
+def simple_header(eyebrow, title, subtitle):
+    html(f'<div class="page-eyebrow">{eyebrow}</div><div class="page-title">{title}</div>'
+         f'<div class="page-sub">{subtitle}</div>')
+    if not is_default:
+        html('<span class="status custom">CUSTOM SCENARIO FROM THE ANALYST VIEW</span>')
+    st.write("")
+
+
+def big(label, value, foot):
+    html(f'<div class="big"><div class="big-label">{label}</div><div class="big-value">{value}</div>'
+         f'<div class="big-foot">{foot}</div></div>')
+
+
+def verdict(kind, text):
+    icon = {"good": "✓", "warn": "!", "info": "i"}[kind]
+    return f'<div class="verdict"><span class="ic {kind}">{icon}</span><span>{text}</span></div>'
+
+
+def signed(x, d=0):
+    """+12% / −23% with a real minus sign."""
+    return f"{x:+.{d}%}".replace("-", "−")
+
+
+def money_short(x):
+    return f"${x / 1e6:,.2f}m" if abs(x) >= 1e6 else money(x)
+
+
+def page_start():
+    yrs = R["years"][P_STRAT]
+    rec = R["recovery"][P_STRAT]
+    hp = R["holding"][P_STRAT]
+    cagr = {n: T.loc["Compound annual growth rate", n] for n in PORTS}
+    mdd = {n: T.loc["Maximum drawdown", n] for n in PORTS}
+    vol = {n: T.loc["Annualised volatility", n] for n in PORTS}
+    end_val = {n: 10_000 * T.loc["Final value of 1", n] for n in PORTS}
+    html(f"""<div class="hero"><div class="hero-eyebrow">START HERE · FOR NEW INVESTORS</div>
+        <div class="hero-title">A simple ETF portfolio for young people who want to grow their money over 15+ years</div>
+        <div class="hero-sub">Six low-cost funds, one check-up a year. Below is what it would have done with
+        <b>real market data from {R['start']:%B %Y} to {R['end']:%B %Y}</b>, after all trading costs. It is a
+        test on the past, not a promise about the future.</div></div>""")
+    st.write("")
+    c = st.columns(4, gap="small")
+    with c[0]:
+        big(f"$10,000 invested in {R['start']:%Y} became", money(end_val[P_STRAT]),
+            f"<b>{money(end_val[P_BENCH])}</b> in a simple 70% stocks / 30% bonds mix · "
+            f"<b>{money(end_val[P_SPY])}</b> in US stocks only")
+    with c[1]:
+        big("Average growth per year", pct(cagr[P_STRAT]),
+            f"After costs, with interest on interest. US stocks only: <b>{pct(cagr[P_SPY])}</b> · 70/30 mix: "
+            f"<b>{pct(cagr[P_BENCH])}</b>")
+    with c[2]:
+        back = ("" if rec is None or pd.isna(rec["months_peak_to_recovery"]) else
+                f" Back above the old high after <b>{rec['months_peak_to_recovery']:.0f} months</b>.")
+        big("Worst fall along the way", f"−{pct(mdd[P_STRAT], 0)}",
+            f"From {rec['peak']:%b %Y} to {rec['trough']:%b %Y}.{back} US stocks only fell "
+            f"<b>{pct(mdd[P_SPY], 0)}</b>." if rec else "")
+    with c[3]:
+        big("Calendar years with a gain", f"{int((yrs > 0).sum())} of {len(yrs)}",
+            f"Worst year <b>{signed(yrs.min())}</b> ({yrs.idxmin()}) · best year <b>{signed(yrs.max())}</b> "
+            f"({yrs.idxmax()})")
+    st.write("")
+
+    left, right = st.columns([2.15, 1], gap="medium")
+    with left, card("s_growth"):
+        a, b, cc = st.columns([2.3, 1, .8], vertical_alignment="bottom")
+        with a:
+            head("What your money would have done", "Hover the chart to see the value on any day. Scroll to zoom, "
+                 "double-click to reset. Shaded years = the more careful mix.")
+        amount = b.number_input("Amount invested ($)", 1_000, 10_000_000, 10_000, step=1_000, key="s_amount")
+        log = cc.toggle("Log scale", value=False, key="s_log",
+                        help="On a log scale, a 10% move looks equally big in 2005 and in 2025.")
+        names = [P_STRAT, P_BENCH, P_SPY]
+        g = R["growth"][names] * amount
+        st.altair_chart(time_chart(g, "Value ($)", fmt="$,.0f", log=log, shade=regime_shading(REG), brush=True),
+                        width="stretch")
+        html('<div class="hint"><b>Strategy</b> = our portfolio · <b>70/30 SPY/AGG</b> = 70% in the 500 largest '
+             'US companies and 30% in US bonds, a common simple choice · <b>100% SPY</b> = only US stocks.</div>')
+    with right, card("s_how"):
+        head("How it works, in 3 steps")
+        steps = ["<b>Buy six low-cost funds (ETFs)</b>: about 70% stocks, 20% bonds and 10% gold.",
+                 "<b>Once a year, in January, check one number</b>: is the US stock market unusually expensive "
+                 "compared with the size of the economy?",
+                 "<b>Rebalance and relax</b>: if it is expensive, switch to a slightly more careful mix (a bit more "
+                 "bonds and cheaper 'value' companies); if not, use the normal mix. Then leave it alone for a year."]
+        html("".join(f'<div class="step"><div class="step-num">{i}</div><div>{x}</div></div>'
+                     for i, x in enumerate(steps, 1)))
+        html(f'<div class="callout" style="margin-top:.7rem">⏱ About <b>10 minutes a year</b>. Trading costs '
+             f'about <b>{pct(T.loc["Cost drag per year", P_STRAT], 2)}</b> a year, plus the funds\' own fees '
+             f'(already included in the results).</div>')
+    st.write("")
+
+    left, right = st.columns([1, 1.15], gap="medium")
+    with left, card("s_own"):
+        regime = REG.loc[last, "regime"] if use_signal else "base"
+        head("What you own", f"Normal mix and careful mix. In {last} the portfolio held the "
+             f"<b>{'careful' if regime == 'defensive' else 'normal'}</b> mix.")
+        rows = ""
+        for tk in BASE_W:
+            name, why = PLAIN[tk]
+            rows += (f'<div class="etf"><span class="sw" style="background:{ETF_COLOR[tk]}"></span><div>'
+                     f'<span class="nm">{name}</span><span class="tk">{tk}</span><div class="ds">{why}</div></div>'
+                     f'<div class="wt">{BASE_W[tk]:.0%} · {DEFENSIVE_W[tk]:.0%}<span>normal · careful</span></div></div>')
+        html(rows)
+    with right, card("s_verdict"):
+        head("The honest verdict", "What the test on 2005–2025 does and does not show.")
+        share1 = hp.loc["1 year", "Share of periods with a gain"] if "1 year" in hp.index else np.nan
+        share5 = hp.loc["5 years", "Share of periods with a gain"] if "5 years" in hp.index else np.nan
+        sig_d = diff("Annualised average return", P_STRAT, P_OFF)
+        items = [
+            verdict("good", f"<b>A smoother ride than owning only stocks.</b> Worst fall {pct(mdd[P_STRAT], 0)} versus "
+                            f"{pct(mdd[P_SPY], 0)} for US stocks only, and smaller yearly swings "
+                            f"({pct(vol[P_STRAT], 0)} versus {pct(vol[P_SPY], 0)})."),
+            verdict("info", f"<b>About as good as a simple 70/30 mix.</b> {pct(cagr[P_STRAT])} versus "
+                            f"{pct(cagr[P_BENCH])} a year. The gap is too small to call it better: it could be luck."),
+            verdict("warn", f"<b>Slower than owning only US stocks</b> ({pct(cagr[P_STRAT])} versus {pct(cagr[P_SPY])} a "
+                            "year) in a period when US stocks did exceptionally well. That is the price of the "
+                            "bonds and gold that soften the falls."),
+        ]
+        if not pd.isna(share1):
+            five = ("" if pd.isna(share5) else
+                    (" Held for any 5 years, it <b>never</b> ended with a loss." if share5 >= 1 else
+                     f" Held for 5 years, it ended with a loss {1 - share5:.0%} of the time."))
+            items.append(verdict("warn", f"<b>It needs patience.</b> Over any single year it lost money "
+                                         f"{1 - share1:.0%} of the time.{five} Money you need within a few "
+                                         "years does not belong here."))
+        if use_signal:
+            effect = (f"but cost about {abs(sig_d) * 100:.1f} percentage points of growth a year, because expensive "
+                      "US stocks kept rising after 2014" if sig_d < 0 else
+                      f"and added about {sig_d * 100:.1f} percentage points of growth a year")
+            items.append(verdict("info", "<b>The yearly check is a seatbelt, not a turbo.</b> It made the ride a "
+                                         f"little calmer {effect}."))
+        html("".join(items))
+    st.write("")
+    with card("s_more"):
+        head("Want to go deeper?", "Everything here comes from the same engine and data as our Colab notebook.")
+        c1, c2, c3 = st.columns(3, gap="small")
+        c1.page_link(PG_MONEY, label="Your money: try your own monthly savings", icon=":material/savings:")
+        c2.page_link(PG_HOW, label="How it works: the funds, the yearly check, the risks", icon=":material/lightbulb:")
+        if pro:
+            c3.page_link(PG_DASH, label="Analyst dashboard: every metric", icon=":material/space_dashboard:")
+        else:
+            c3.button("Open the analyst view (all metrics and settings)", on_click=open_analyst,
+                      icon=":material/query_stats:", width="stretch")
+
+
+def page_money():
+    simple_header("START HERE", "Your money",
+                  "Try your own numbers: a starting amount plus a fixed amount every month, invested in the "
+                  f"strategy from {R['start']:%B %Y} to {R['end']:%B %Y}. Real prices, after costs.")
+    with card("m_inputs"):
+        a, b, cc = st.columns([1, 1, 2], vertical_alignment="bottom")
+        initial = a.number_input("Start with ($)", 0, 10_000_000, 10_000, step=1_000, key="m_init")
+        monthly = b.number_input("Add every month ($)", 0, 1_000_000, 200, step=50, key="m_month")
+        cc.markdown('<div class="callout">Each monthly amount is invested on the first trading day of the month, '
+                    'in the same mix the portfolio holds, and pays the same 0.10% trading cost. Saving every '
+                    'month means you automatically buy more fund units when prices are low.</div>',
+                    unsafe_allow_html=True)
+    if initial == 0 and monthly == 0:
+        st.info("Enter a starting amount or a monthly amount.")
+        return
+    paths = money_paths(float(initial), float(monthly), tc_bps, use_signal, pub_lag, pctl, window_years, first, last)
+    end = paths.iloc[-1]
+    paid = end["Money paid in"]
+    bal = paths[P_STRAT]
+    dd = 1 - bal / bal.cummax()
+    trough = dd.idxmax()
+    peak = bal.loc[:trough].idxmax()
+    st.write("")
+    c = st.columns(4, gap="small")
+    with c[0]:
+        big("You paid in", money_short(paid), f"{money(initial)} at the start + {money(monthly)} × "
+            f"{int(round((paid - initial) / monthly)) if monthly else 0} months")
+    with c[1]:
+        big("Your balance at the end", money_short(end[P_STRAT]),
+            f"70/30 mix: <b>{money_short(end[P_BENCH])}</b> · US stocks only: <b>{money_short(end[P_SPY])}</b>")
+    with c[2]:
+        big("Your gain", money_short(end[P_STRAT] - paid),
+            f"Every $1 you paid in became <b>${end[P_STRAT] / paid:,.2f}</b>")
+    with c[3]:
+        big("Biggest drop on the way", f"−{money_short(bal[peak] - bal[trough])}",
+            f"−{dd.max():.0%} from {peak:%b %Y} to {trough:%b %Y}. Selling then would have locked in the loss.")
+    st.write("")
+    with card("m_chart"):
+        head("Your savings over time", "Dashed line = the money you paid in. The gap above it is what the market "
+             "added. Click a legend entry to highlight it.")
+        colors = dict(PORT_COLOR, **{"Money paid in": "#94A3B8"})
+        st.altair_chart(time_chart(paths[[P_STRAT, P_BENCH, P_SPY, "Money paid in"]], "Balance ($)", fmt="$,.0f",
+                                   colors=colors, dashed=["Money paid in"], shade=regime_shading(REG), brush=True),
+                        width="stretch")
+    st.write("")
+    left, right = st.columns([1.25, 1], gap="medium")
+    with left, card("m_hold"):
+        head("How long should you stay invested?",
+             "Imagine buying on any day in the sample and holding for 1, 3, 5 or 10 years. How often did you end "
+             "with a gain?")
+        hold = pd.concat({n: R["holding"][n]["Share of periods with a gain"] for n in [P_STRAT, P_BENCH, P_SPY]},
+                         axis=1)
+        data = hold.reset_index(names="Held for").melt("Held for", var_name="Series", value_name="v")
+        names = [P_STRAT, P_BENCH, P_SPY]
+        ch = alt.Chart(data).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
+            x=alt.X("Held for:O", sort=list(hold.index), title="Held for", axis=alt.Axis(labelAngle=0)),
+            xOffset=alt.XOffset("Series:N", sort=names),
+            y=alt.Y("v:Q", title="Share of start days that ended with a gain", axis=alt.Axis(format=".0%"),
+                    scale=alt.Scale(domain=[0, 1])),
+            color=alt.Color("Series:N", scale=alt.Scale(domain=names, range=[PORT_COLOR[n] for n in names]),
+                            legend=alt.Legend(orient="top", title=None)),
+            tooltip=["Held for:N", "Series:N", alt.Tooltip("v:Q", title="Ended with a gain", format=".0%")])
+        st.altair_chart(white(ch.properties(height=290)), width="stretch")
+        h = R["holding"][P_STRAT]
+        html('<div class="hint">' + " · ".join(
+            f"<b>{k}</b>: worst {signed(v['Worst (per year)'], 1)} a year, typical {signed(v['Median (per year)'], 1)}"
+            for k, v in h.iterrows()) + "</div>")
+    with right, card("m_years"):
+        yrs = R["years"][P_STRAT]
+        head("Good years and bad years", f"The strategy's return in each calendar year: {int((yrs > 0).sum())} of "
+             f"{len(yrs)} were positive. Expect a losing year every four to five years.")
+        yd = yrs.rename("r").to_frame().reset_index(names="Year")
+        ch = alt.Chart(yd).mark_bar(cornerRadius=2).encode(
+            x=alt.X("Year:O", title=None, axis=alt.Axis(labelAngle=-90 if len(yd) > 12 else 0)),
+            y=alt.Y("r:Q", title="Return", axis=alt.Axis(format=".0%")),
+            color=alt.condition(alt.datum.r > 0, alt.value(GOOD), alt.value(BAD)),
+            tooltip=["Year:O", alt.Tooltip("r:Q", title="Return", format="+.1%")])
+        st.altair_chart(white(ch.properties(height=290)), width="stretch")
+
+
+GLOSSARY = [
+    ("ETF", "Exchange-traded fund: one fund you buy like a share, holding hundreds or thousands of companies or "
+            "bonds. Cheap and easy diversification."),
+    ("Rebalancing", "Resetting the mix to its target once a year: selling some of what grew most and buying "
+                    "what lagged."),
+    ("Bonds", "Loans to governments or companies that pay interest. Usually calmer than stocks."),
+    ("Volatility", "How much the value typically swings in a year. Lower = smoother ride."),
+    ("Drawdown", "A fall from a previous high. The 'worst fall' is the maximum drawdown."),
+    ("CAGR", "Compound annual growth rate: the steady yearly growth that turns the start value into the end value."),
+    ("Sharpe ratio", "Return above a safe savings rate, per unit of risk. Higher = more reward for the risk taken."),
+    ("Benchmark", "A simple alternative to compare with. Ours: 70% US stocks / 30% US bonds."),
+    ("Alpha", "Return beyond what the benchmark's risk explains. Ours is too small to rule out luck."),
+    ("Basis point (bp)", "One hundredth of a percent: 10 bps = 0.10%."),
+]
+
+
+def page_how():
+    simple_header("START HERE", "How it works",
+                  "What you own, the one number checked each January, and the risks, in plain words.")
+    regime = REG.loc[last, "regime"] if use_signal else "base"
+    w = DEFENSIVE_W if regime == "defensive" else BASE_W
+    left, right = st.columns([1.5, 1], gap="medium")
+    with left, card("h_table"):
+        head("The six funds", "Fees are the funds' own yearly costs (already in all results).")
+        tab = pd.DataFrame({"Fund": [f"{PLAIN[t][0]} ({t})" for t in BASE_W],
+                            "Why it is there": [PLAIN[t][1] for t in BASE_W],
+                            "Normal": [BASE_W[t] for t in BASE_W], "Careful": [DEFENSIVE_W[t] for t in BASE_W],
+                            "Fee": [ETF_INFO[t][2] for t in BASE_W]})
+        st.dataframe(tab, hide_index=True, width="stretch",
+                     column_config={"Fund": st.column_config.TextColumn(width="medium"),
+                                    "Why it is there": st.column_config.TextColumn(width="large"),
+                                    "Normal": st.column_config.NumberColumn(format="percent", width="small"),
+                                    "Careful": st.column_config.NumberColumn(format="percent", width="small"),
+                                    "Fee": st.column_config.TextColumn(width="small")})
+        st.caption("Careful mix: 5 points move from stocks to bonds, and 5 points from growth to value companies. "
+                   "Gold always stays at 10%.")
+    with right, card("h_donut"):
+        head(f"The mix for {last}", f"The {'careful' if regime == 'defensive' else 'normal'} mix, set in January.")
+        donut = pd.DataFrame({"Fund": [PLAIN[t][0] for t in w], "Weight": list(w.values()), "ETF": list(w)})
+        arc = alt.Chart(donut).mark_arc(innerRadius=62, outerRadius=105, cornerRadius=3, padAngle=.015).encode(
+            theta="Weight:Q",
+            color=alt.Color("Fund:N", scale=alt.Scale(domain=[PLAIN[t][0] for t in w], range=[ETF_COLOR[t] for t in w]),
+                            legend=alt.Legend(orient="bottom", title=None, columns=2)),
+            tooltip=["Fund:N", "ETF:N", alt.Tooltip("Weight:Q", format=".0%")])
+        eq = sum(w[t] for t in ["VTI", "IWF", "IWD", "EEM"])
+        label = alt.Chart(pd.DataFrame({"t": [f"{eq:.0%} stocks"]})).mark_text(
+            fontSize=14, fontWeight="bold", color="#0B1220").encode(text="t:N")
+        st.altair_chart(white((arc + label).properties(height=300)), width="stretch")
+    st.write("")
+    left, right = st.columns([1, 1.5], gap="medium")
+    with left, card("h_check"):
+        head("The yearly check, explained")
+        steps = ["Think of it as a <b>price tag for the whole US stock market</b>: the total value of US companies "
+                 "divided by the size of the US economy (GDP). Warren Buffett popularised this measure.",
+                 "Each January we look at the <b>latest published figure</b> (the Federal Reserve publishes it in "
+                 "December), so we only use information that really existed at the time.",
+                 "If the price tag is in the <b>most expensive quarter of its last 20 years</b>, we use the careful "
+                 "mix for that year. Otherwise the normal mix."]
+        html("".join(f'<div class="step"><div class="step-num">{i}</div><div>{x}</div></div>'
+                     for i, x in enumerate(steps, 1)))
+        if use_signal:
+            r = REG.loc[last]
+            html(f'<div class="callout" style="margin-top:.6rem">In January {last} the price tag was '
+                 f'<b>{r["ratio"]:.2f}</b>, above the \'expensive\' line of <b>{r["threshold"]:.2f}</b>: '
+                 f'US stocks looked <b>{"expensive" if r["regime"] == "defensive" else "not expensive"}</b>, '
+                 f'so the portfolio used the <b>{"careful" if r["regime"] == "defensive" else "normal"}</b> mix. '
+                 f'Careful years in 2005–{last}: <b>{int((REG["regime"] == "defensive").sum())} of {len(REG)}</b>.'
+                 '</div>' if r["regime"] == "defensive" else
+                 f'<div class="callout" style="margin-top:.6rem">In January {last} the price tag was '
+                 f'<b>{r["ratio"]:.2f}</b>, below the \'expensive\' line of <b>{r["threshold"]:.2f}</b>: the normal '
+                 'mix was used.</div>')
+    with right, card("h_chart"):
+        head("The price tag over time", "Blue = stock market value ÷ GDP. Dashed = the 'expensive' line (top 25% of "
+             "the last 20 years). Shaded years = careful mix.")
+        if use_signal:
+            lines = pd.concat([R["ratio"].rename("Market price tag"), R["threshold"].rename("Expensive line")],
+                              axis=1).loc[f"{first - 10}":f"{last}-10-01"]
+            st.altair_chart(time_chart(lines, "Stock market value ÷ GDP", fmt=".2f",
+                                       colors={"Market price tag": "#1E3A8A", "Expensive line": "#F59E0B"},
+                                       dashed=["Expensive line"], shade=regime_shading(REG), height=320),
+                            width="stretch")
+        else:
+            st.info("The yearly check is switched off in the analyst view.")
+    st.write("")
+    a, b = st.columns(2, gap="medium")
+    with a, card("h_risks"):
+        head("Risks in plain words")
+        yrs = R["years"][P_STRAT]
+        y22 = yrs.get(2022, np.nan)
+        items = [
+            verdict("warn", f"<b>You can lose money</b>, especially over short periods: {signed(yrs.min())} in "
+                            f"{yrs.idxmin()}."),
+            verdict("warn", "<b>Stocks and bonds can fall together</b>" + (f", as in 2022 ({signed(y22)}) when "
+                            "inflation and interest rates jumped." if not pd.isna(y22) else ".")),
+            verdict("warn", "<b>The past is no promise.</b> 2005–2025 was an unusually strong period for US "
+                            "stocks; the next 20 years may look different."),
+            verdict("warn", "<b>The yearly check is not a crystal ball.</b> It kept the portfolio careful from "
+                            "2014 while prices kept rising, which cost some growth."),
+            verdict("info", "<b>Mostly US companies.</b> The total-market and growth funds overlap, so the largest "
+                            "US tech companies matter a lot. Gold and emerging markets can have long weak spells."),
+        ]
+        html("".join(items))
+    with b, card("h_gloss"):
+        head("Words you will see")
+        html("".join(f'<div class="gloss"><b>{k}.</b> {v}</div>' for k, v in GLOSSARY))
+
+
+# =============================================================================
 # PAGE: OVERVIEW
 # =============================================================================
 def page_overview():
-    page_header("SUMMARY", "Strategy overview",
+    page_header("ANALYST VIEW", "Analyst dashboard",
                 f"A rules-based ETF portfolio for young, long-horizon US investors · backtest {SAMPLE} · "
                 "all figures net of transaction costs")
     c = st.columns(6)
@@ -897,12 +1324,13 @@ def page_signal():
         head("How the switch works")
         steps = ["Each January, take the market value of US corporate equity ÷ GDP (FRED NCBEILQ027S / GDP): a "
                  "'Buffett indicator'.",
-                 f"Use the value from <b>{'Q2' if pub_lag == 2 else 'Q3'} of the previous year</b>: data that had "
-                 "actually been published by then.",
-                 f"Compare it with its median over the last <b>{window_years} years</b>. The ratio trends up for "
-                 "structural reasons, so a trailing window asks: expensive compared with recent history?",
-                 "Above the median → <b>defensive</b>: 5 points from stocks to bonds and from growth to value. "
-                 "Otherwise → <b>base</b> weights."]
+                 f"Use the value from <b>{LAG_NAME[pub_lag]}</b>: the newest data that had actually been "
+                 "published by then (the Fed releases Q3 in the second week of December).",
+                 f"Compare it with the <b>{pctl}th percentile of its last {window_years} years</b>. The ratio trends "
+                 "up for structural reasons, so a trailing window asks: unusually expensive compared with recent "
+                 "history?",
+                 "Strictly above the threshold → <b>defensive</b>: 5 points from stocks to bonds and from growth to "
+                 "value. Otherwise → <b>base</b> weights."]
         html("".join(f'<div class="step"><div class="step-num">{i}</div><div>{x}</div></div>'
                      for i, x in enumerate(steps, 1)))
     with right, card("val_chart"):
@@ -1047,7 +1475,7 @@ def page_portfolio():
 def page_lab():
     page_header("ROBUSTNESS", "Scenario lab",
                 "Do the conclusions survive other costs, other signal designs and other periods?")
-    costs, grid, periods = scenario_lab(tc_bps, use_signal, pub_lag, window_years, first, last)
+    costs, grid, periods = scenario_lab(tc_bps, use_signal, pub_lag, pctl, window_years, first, last)
     left, right = st.columns([1.3, 1], gap="medium")
     with left, card("costcurve"):
         head("Transaction-cost sensitivity", "Final value of 1 for costs from 0 to 100 bps. The marker shows the "
@@ -1066,21 +1494,26 @@ def page_lab():
         st.caption(f"Going from 0 to 100 bps lowers the strategy's final value by only {loss:.1%}: one trade a "
                    "year makes the strategy robust to costs.")
     with right, card("grid"):
-        head("Signal design sensitivity", "Each cell re-runs the backtest with another threshold window and data "
-             "lag. Choose the measure to display.")
-        metric = st.segmented_control("Measure", ["Return vs signal off", "Sharpe ratio", "Max drawdown vs signal off",
-                                                  "Defensive years"],
+        head("Signal design sensitivity", "Each cell re-runs the backtest with another threshold and window. "
+             "Pick the valuation data and the measure to display.")
+        lag_pick = st.segmented_control("Valuation data", list(LAG_NAME.values()), default=LAG_NAME[pub_lag],
+                                        key="grid_lag", label_visibility="collapsed") or LAG_NAME[pub_lag]
+        metric = st.segmented_control("Measure", ["Return vs signal off", "Volatility vs signal off", "Sharpe ratio",
+                                                  "Max drawdown vs signal off", "Defensive years"],
                                       default="Return vs signal off", key="grid_metric",
                                       label_visibility="collapsed") or "Return vs signal off"
-        tab = grid.pivot(index="Data used", columns="Window", values=metric).reindex(columns=["5 years", "10 years", "15 years"])
-        fmt = {"Sharpe ratio": ".2f", "Defensive years": ".0f"}.get(metric, "+.2%")
+        sub = grid[grid["Data used"] == lag_pick]
+        tab = sub.pivot(index="Threshold", columns="Window", values=metric).reindex(
+            index=["50th percentile", "75th percentile", "90th percentile"], columns=["10 years", "20 years", "30 years"])
+        fmt = {"Sharpe ratio": ".3f", "Defensive years": ".0f"}.get(metric, "+.2%")
         mid = float(tab.values.mean()) if metric in ("Sharpe ratio", "Defensive years") else 0.0
-        chart = heatmap(tab.astype(float), fmt=fmt, domain_mid=mid, height=150, x_title="Threshold window",
-                        y_title="Valuation data", scheme="blues" if metric == "Defensive years" else "redyellowgreen",
-                        reverse=metric == "Max drawdown vs signal off")
+        chart = heatmap(tab.astype(float), fmt=fmt, domain_mid=mid, height=170, x_title="History used",
+                        y_title="'Expensive' above", scheme="blues" if metric == "Defensive years" else "redyellowgreen",
+                        reverse=metric in ("Max drawdown vs signal off", "Volatility vs signal off"))
         st.altair_chart(chart, width="stretch")
-        st.caption("Green = better (for drawdown, green = a smaller fall). If the signal's effect has the same sign "
-                   "in every cell, the conclusion does not depend on the design choices.")
+        st.caption("Base case: Q3 data, 75th percentile, 20 years. Green = better (for volatility and drawdown, "
+                   "green = lower). If the signal's effect has the same sign in every cell, the conclusion does "
+                   "not depend on the design choices.")
     st.write("")
     with card("periods"):
         head("Sub-period check", "The backtest split into two halves, each started fresh. Does one decade drive "
@@ -1118,7 +1551,8 @@ def page_method():
         head("Model pipeline")
         steps = ["<b>Data</b>: daily adjusted ETF prices (Yahoo Finance; total returns incl. dividends) and FRED "
                  "series DTB3, NCBEILQ027S, GDP, all downloaded live through APIs.",
-                 "<b>Signal</b>: each January, equity value ÷ GDP from a published quarter vs its trailing median → "
+                 "<b>Signal</b>: each January, equity value ÷ GDP from the latest published quarter (Q3) vs the 75th "
+                 "percentile of its last 20 years → "
                  "base or defensive.",
                  "<b>Portfolio</b>: buy target weights at the close of the first January trading day; weights drift "
                  "in between; costs charged on every trade.",
@@ -1150,19 +1584,22 @@ def page_method():
 
 
 # =============================================================================
-# NAVIGATION
+# NAVIGATION: the simple pages always; the analyst pages only in the analyst view
 # =============================================================================
-pages = {
-    "Summary": [st.Page(page_overview, title="Overview", icon=":material/space_dashboard:", url_path="overview",
-                        default=True)],
-    "Analysis": [
+PG_START = st.Page(page_start, title="Start here", icon=":material/waving_hand:", url_path="start", default=True)
+PG_MONEY = st.Page(page_money, title="Your money", icon=":material/savings:", url_path="money")
+PG_HOW = st.Page(page_how, title="How it works", icon=":material/lightbulb:", url_path="how")
+PG_DASH = st.Page(page_overview, title="Analyst dashboard", icon=":material/space_dashboard:", url_path="dashboard")
+pages = {"Start here": [PG_START, PG_MONEY, PG_HOW]}
+if pro:
+    pages["Analyst view"] = [
+        PG_DASH,
         st.Page(page_performance, title="Performance", icon=":material/monitoring:", url_path="performance"),
         st.Page(page_risk, title="Risk", icon=":material/shield:", url_path="risk"),
         st.Page(page_benchmark, title="Benchmark & attribution", icon=":material/compare_arrows:", url_path="benchmark"),
         st.Page(page_signal, title="Valuation signal", icon=":material/speed:", url_path="signal"),
         st.Page(page_portfolio, title="Portfolio", icon=":material/donut_large:", url_path="portfolio"),
-    ],
-    "Robustness": [st.Page(page_lab, title="Scenario lab", icon=":material/science:", url_path="lab")],
-    "Documentation": [st.Page(page_method, title="Method & integrity", icon=":material/verified:", url_path="method")],
-}
+        st.Page(page_lab, title="Scenario lab", icon=":material/science:", url_path="lab"),
+        st.Page(page_method, title="Method & integrity", icon=":material/verified:", url_path="method"),
+    ]
 st.navigation(pages).run()
