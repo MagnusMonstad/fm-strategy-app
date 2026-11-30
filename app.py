@@ -189,7 +189,7 @@ def time_chart(df, y_title, fmt=".2f", log=False, height=360, colors=None, dashe
 
     - click a legend entry to highlight that series (shift-click for several)
     - hover anywhere: a vertical rule shows every series' value on that date
-    - optional brush: drag on the small chart below to zoom the main chart
+    - optional zoom (brush=True): scroll to zoom the time axis, drag to pan, double-click to reset
     """
     colors = colors or PORT_COLOR
     data = thin(df).reset_index(names="Date").melt("Date", var_name="Series", value_name="v").dropna()
@@ -199,36 +199,33 @@ def time_chart(df, y_title, fmt=".2f", log=False, height=360, colors=None, dashe
                       legend=alt.Legend(orient="top", title=None, values=names))
     pick = alt.selection_point(fields=["Series"], bind="legend")
     hover = alt.selection_point(fields=["Date"], nearest=True, on="pointerover", empty=False, clear="pointerout")
-    zoom = alt.selection_interval(encodings=["x"])
+    zoom = alt.selection_interval(encodings=["x"], bind="scales")
     y_scale = (alt.Scale(type="log", domain=[df.min().min() * .96, df.max().max() * 1.04], nice=False)
                if log else alt.Scale(zero=False))
-    x = alt.X("Date:T", title=None, scale=alt.Scale(domain=zoom) if brush else alt.Undefined)
+    x = alt.X("Date:T", title=None)
     base = alt.Chart(data).encode(x=x)
     mark = (base.mark_area(opacity=.35, line=True) if area else base.mark_line(strokeWidth=1.9, interpolate="monotone"))
+    y_enc = alt.Y("v:Q", title=y_title, scale=y_scale, axis=alt.Axis(format=fmt), stack=None)
     lines = mark.encode(
-        y=alt.Y("v:Q", title=y_title, scale=y_scale, axis=alt.Axis(format=fmt), stack=None),
+        y=y_enc,
         color=color,
         strokeDash=alt.condition(alt.FieldOneOfPredicate("Series", list(dashed)), alt.value([5, 4]), alt.value([1, 0])),
         opacity=alt.condition(pick, alt.value(1), alt.value(.12)),
-    ).add_params(pick)
+    ).add_params(*([pick, zoom] if brush else [pick]))
     tooltip = [alt.Tooltip("Date:T", format="%d %b %Y")] + [alt.Tooltip(f"{n}:Q", format=fmt) for n in names]
     rule = base.transform_pivot("Series", value="v", groupby=["Date"]).mark_rule(color="#94A3B8").encode(
         opacity=alt.condition(hover, alt.value(.8), alt.value(0)), tooltip=tooltip).add_params(hover)
-    dots = lines.mark_point(filled=True, size=45).encode(opacity=alt.condition(hover, alt.value(1), alt.value(0)))
+    # separate layer (not derived from `lines`) so the legend selection is registered only once
+    dots = base.mark_point(filled=True, size=45).encode(
+        y=y_enc, color=alt.Color("Series:N", scale=alt.Scale(domain=names, range=[colors[n] for n in names]), legend=None),
+        opacity=alt.condition(hover, alt.value(1), alt.value(0)))
     layers = [lines, dots, rule]
     if zero_line:
         layers.insert(0, alt.Chart(pd.DataFrame({"y": [1.0 if log else 0.0]})).mark_rule(
             color="#CBD5E1", strokeDash=[3, 3]).encode(y="y:Q"))
     if shade is not None:
         layers.insert(0, shade)
-    main = alt.layer(*layers).properties(height=height)
-    if not brush:
-        return white(main)
-    overview = alt.Chart(data).mark_line(strokeWidth=1).encode(
-        x=alt.X("Date:T", title=None), y=alt.Y("v:Q", title=None, scale=y_scale, axis=None),
-        color=alt.Color("Series:N", scale=alt.Scale(domain=names, range=[colors[n] for n in names]), legend=None),
-    ).add_params(zoom).properties(height=55)
-    return white(alt.vconcat(main, overview, spacing=6))
+    return white(alt.layer(*layers).properties(height=height))
 
 
 def bar_years(df, colors, height=320, fmt=".0%", title="Return"):
@@ -467,8 +464,8 @@ def page_overview():
     with left, card("growth"):
         a, b, cc = st.columns([2.2, 1, 1], vertical_alignment="bottom")
         with a:
-            head("Growth of an investment", "Click a legend entry to highlight it · hover for values · drag on the "
-                 "small chart to zoom. Shaded = defensive years.")
+            head("Growth of an investment", "Click a legend entry to highlight it · hover for values · scroll to "
+                 "zoom, drag to pan, double-click to reset. Shaded = defensive years.")
         amount = b.number_input("Amount invested ($)", 1_000, 10_000_000, 10_000, step=1_000, key="amount")
         log = cc.toggle("Log scale", value=True, key="log_growth",
                         help="On a log scale, equal percentage moves look equally large.")
