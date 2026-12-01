@@ -589,12 +589,12 @@ def page_start():
 
     left, right = st.columns([2.15, 1], gap="medium")
     with left, card("s_growth"):
-        a, b, cc = st.columns([2.3, 1, .8], vertical_alignment="bottom")
+        a, b, cc = st.columns([2.2, 1, .65], vertical_alignment="bottom")
         with a:
             head("What your money would have done", "Hover the chart to see the value on any day. Scroll to zoom, "
                  "double-click to reset. Shaded years = the more careful mix.")
         amount = b.number_input("Amount invested ($)", 1_000, 10_000_000, 10_000, step=1_000, key="s_amount")
-        log = cc.toggle("Log scale", value=False, key="s_log",
+        log = cc.toggle("Log", value=False, key="s_log",
                         help="On a log scale, a 10% move looks equally big in 2005 and in 2025.")
         names = [P_STRAT, P_BENCH, P_SPY]
         g = R["growth"][names] * amount
@@ -661,13 +661,13 @@ def page_start():
     with card("s_more"):
         head("Want to go deeper?", "Everything here comes from the same engine and data as our Colab notebook.")
         c1, c2, c3 = st.columns(3, gap="small")
-        c1.page_link(PG_MONEY, label="Your money: try your own monthly savings", icon=":material/savings:")
-        c2.page_link(PG_HOW, label="How it works: the funds, the yearly check, the risks", icon=":material/lightbulb:")
+        c1.page_link(PG_MONEY, label="Your money: test a savings plan", icon=":material/savings:")
+        c2.page_link(PG_HOW, label="How it works: funds, check, risks", icon=":material/lightbulb:")
         if pro:
-            c3.page_link(PG_DASH, label="Analyst dashboard: every metric", icon=":material/space_dashboard:")
+            c3.page_link(PG_DASH, label="Analyst dashboard", icon=":material/space_dashboard:")
         else:
-            c3.button("Open the analyst view (all metrics and settings)", on_click=open_analyst,
-                      icon=":material/query_stats:", width="stretch")
+            c3.button("Open the analyst view", on_click=open_analyst, icon=":material/query_stats:",
+                      width="stretch", help="Every metric and chart, and you can change the assumptions.")
 
 
 def page_money():
